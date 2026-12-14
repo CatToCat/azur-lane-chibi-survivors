@@ -3,6 +3,7 @@ import manifest from '../data/chibis.json';
 import { sfx } from '../game/audio';
 import { formatTime, getSave, shipRecord } from '../game/save';
 import { getShipProfile, HULL_INFO } from '../game/ships';
+import { isShipUnlocked, UNLOCK_RULES } from '../game/tech';
 import { t } from '../game/strings';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi } from '../game/types';
 
@@ -67,6 +68,12 @@ export class StartScene extends Phaser.Scene {
         .setScale(Math.min((cellH - padY * 2 - 5) / c.h, (cellW - padX * 2 - 8) / c.w))
         .setInteractive({ useHandCursor: true });
 
+      const unlocked = isShipUnlocked(c.id);
+      if (!unlocked) {
+        img.setTint(0x445566).setAlpha(0.48);
+        this.add.text(x, y - 4, '🔒', { fontSize: '13px' }).setOrigin(0.5).setAlpha(0.7);
+      }
+
       const baseScale = img.scale;
 
       img.on('pointerover', () => {
@@ -85,6 +92,11 @@ export class StartScene extends Phaser.Scene {
         this.tweens.add({ targets: img, scale: baseScale, duration: 120 });
       });
       img.on('pointerdown', () => {
+        if (!isShipUnlocked(c.id)) {
+          sfx('hit');
+          this.cameras.main.shake(80, 0.005);
+          return;
+        }
         sfx('ui');
         this.sortie(c);
       });
@@ -146,12 +158,20 @@ export class StartScene extends Phaser.Scene {
       .setText(`${t(hullKey)}  ·  ${t(wpnKey)}`)
       .setColor(info.hex);
 
+    const unlocked = isShipUnlocked(this.selected.id);
+    if (!unlocked) {
+      const rule = UNLOCK_RULES[this.selected.id];
+      const cond = rule ? t(rule.conditionKey as any) : t('lockedShip');
+      this.bestLabel.setText(`🔒  ${cond}`).setColor('#ff5d6c');
+      return;
+    }
+
     const rec = shipRecord(this.selected.id);
     this.bestLabel.setText(
       rec.runs > 0
         ? t('bestForShip', { time: formatTime(rec.bestTime), kills: rec.bestKills })
         : ''
-    );
+    ).setColor(C.dim);
   }
 
   private buildTopBar(): void {
@@ -161,7 +181,7 @@ export class StartScene extends Phaser.Scene {
     const settings = this.add
       .text(22, 24, `⚙  ${t('settings')}`, {
         fontFamily: FONT,
-        fontSize: '15px',
+        fontSize: '14px',
         color: C.cyanSoft,
       })
       .setInteractive({ useHandCursor: true });
@@ -170,6 +190,20 @@ export class StartScene extends Phaser.Scene {
     settings.on('pointerdown', () => {
       sfx('ui');
       this.scene.start('Settings');
+    });
+
+    const tech = this.add
+      .text(125, 24, `🔬  ${t('techBtn')}`, {
+        fontFamily: FONT,
+        fontSize: '14px',
+        color: C.gold,
+      })
+      .setInteractive({ useHandCursor: true });
+    tech.on('pointerover', () => tech.setColor('#ffffff'));
+    tech.on('pointerout', () => tech.setColor(C.gold));
+    tech.on('pointerdown', () => {
+      sfx('ui');
+      this.scene.start('Tech');
     });
 
     if (!save.run) return;

@@ -9,6 +9,7 @@ import {
 } from '../game/save';
 import { t, type StringKey } from '../game/strings';
 import { getShipProfile, HULL_INFO, type ShipProfile } from '../game/ships';
+import { getTechBonus } from '../game/tech';
 import { MODIFIER_INFO, SCRIPTED_EVENTS, type EliteModifier, type WaveEvent } from '../game/waves';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
 
@@ -87,6 +88,7 @@ export class GameScene extends Phaser.Scene {
   private pendingOptions: UpgradeDef[] = [];
   private isPauseMenuOpen = false;
   private toastContainer?: Phaser.GameObjects.Container;
+  private rerollsLeft = 0;
   private joyBase?: Phaser.GameObjects.Arc;
   private joyThumb?: Phaser.GameObjects.Arc;
   private joyActive = false;
@@ -129,14 +131,15 @@ export class GameScene extends Phaser.Scene {
 
     this.shipProfile = getShipProfile(this.starter.id);
     const wpn = this.shipProfile.weapon;
+    const tech = getTechBonus();
 
     this.stats = {
-      damage: wpn.damage,
+      damage: Math.round(wpn.damage * tech.dmgMult),
       rate: wpn.rate,
       shots: wpn.shots,
-      speed: this.shipProfile.speed,
-      maxHp: this.shipProfile.maxHp,
-      magnet: 130,
+      speed: Math.round(this.shipProfile.speed * tech.speedMult),
+      maxHp: Math.round(this.shipProfile.maxHp * tech.hpMult),
+      magnet: Math.round(130 * tech.magnetMult),
       pierce: wpn.pierce,
       crit: 0.05,
       regen: 0,
@@ -148,6 +151,7 @@ export class GameScene extends Phaser.Scene {
       isEvolved: false,
     };
 
+    this.rerollsLeft = tech.rerolls;
     this.hp = this.stats.maxHp;
     this.level = 1;
     this.xp = 0;
@@ -1923,6 +1927,30 @@ export class GameScene extends Phaser.Scene {
       });
       bg.on('pointerdown', () => this.chooseUpgrade(u));
     });
+
+    if (this.rerollsLeft > 0) {
+      const rerollBtn = this.add
+        .rectangle(width / 2, height - 76, 170, 30, C.panelHi, 0.95)
+        .setStrokeStyle(1, 0xffd479)
+        .setScrollFactor(0)
+        .setInteractive({ useHandCursor: true });
+      const rerollTxt = this.add
+        .text(width / 2, height - 76, t('rerollBtn', { left: this.rerollsLeft }), {
+          fontFamily: FONT,
+          fontSize: '12px',
+          color: C.gold,
+        })
+        .setOrigin(0.5)
+        .setScrollFactor(0);
+
+      rerollBtn.on('pointerdown', () => {
+        this.rerollsLeft -= 1;
+        sfx('ui');
+        this.overlay?.destroy();
+        this.openUpgrade();
+      });
+      overlay.add([rerollBtn, rerollTxt]);
+    }
 
     overlay.add(
       this.add

@@ -6,6 +6,7 @@ import { VIEW_H, VIEW_W } from './game/types';
 import { GameScene } from './scenes/GameScene';
 import { SettingsScene } from './scenes/SettingsScene';
 import { StartScene } from './scenes/StartScene';
+import { TechScene } from './scenes/TechScene';
 
 initLocale(getSave().settings.locale);
 initAudio(getSave().settings.sound);
@@ -48,7 +49,7 @@ const config: Phaser.Types.Core.GameConfig = {
     antialiasGL: true,
     roundPixels: false,
   },
-  scene: [SettingsScene, StartScene, GameScene],
+  scene: [SettingsScene, StartScene, TechScene, GameScene],
 };
 
 const game = new Phaser.Game(config);

@@ -57,6 +57,8 @@ export interface SaveData {
   ships: Record<string, ShipRecord>;
   history: RunRecord[];
   run: Snapshot | null;
+  techPoints: number;
+  tech: Record<string, number>;
 }
 
 function defaults(): SaveData {
@@ -67,6 +69,8 @@ function defaults(): SaveData {
     ships: {},
     history: [],
     run: null,
+    techPoints: 0,
+    tech: {},
   };
 }
 
@@ -100,6 +104,8 @@ function read(): SaveData {
       ships: { ...(parsed.ships ?? {}) },
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, HISTORY_LIMIT) : [],
       run: parsed.run ?? null,
+      techPoints: typeof parsed.techPoints === 'number' ? parsed.techPoints : 0,
+      tech: typeof parsed.tech === 'object' && parsed.tech ? (parsed.tech as Record<string, number>) : {},
     };
   } catch {
     return defaults();
@@ -164,6 +170,10 @@ export function recordRun(result: RunResult): RunResult {
     ship.bestTime = Math.max(ship.bestTime, result.time);
     ship.bestKills = Math.max(ship.bestKills, result.kills);
     data.ships[result.shipId] = ship;
+
+    // Tech points reward: 1 pt per kill + 1 pt per 2 seconds survived
+    const earned = Math.round(result.kills + Math.floor(result.time / 2));
+    data.techPoints = (data.techPoints ?? 0) + earned;
 
     data.history.unshift({
       at: Date.now(),
