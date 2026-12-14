@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import manifest from '../data/chibis.json';
+import { sfx } from '../game/audio';
 import { formatTime, getSave, shipRecord } from '../game/save';
 import { t } from '../game/strings';
-import { C, FONT, type Chibi } from '../game/types';
+import { C, FONT, RENDER_SCALE, VIEW_H, VIEW_W, type Chibi } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
 
@@ -24,6 +25,10 @@ export class StartScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.cameras.main.setZoom(RENDER_SCALE);
+    // Zoom keeps the scroll position fixed, so re-centre the view on the design
+    // area (0,0)-(VIEW_W,VIEW_H) instead of the top-left of the larger canvas.
+    this.cameras.main.centerOn(VIEW_W / 2, VIEW_H / 2);
     this.drawBackdrop();
     this.drawTitle();
 
@@ -32,7 +37,8 @@ export class StartScene extends Phaser.Scene {
       return;
     }
 
-    const { width, height } = this.scale;
+    const width = VIEW_W;
+    const height = VIEW_H;
 
     // Every chibi is centred in its cell, and the highlight box is drawn around
     // that same centre — otherwise sprites of different aspect ratios drift away
@@ -80,7 +86,10 @@ export class StartScene extends Phaser.Scene {
       img.on('pointerout', () => {
         this.tweens.add({ targets: img, scale: baseScale, duration: 120 });
       });
-      img.on('pointerdown', () => this.sortie(c));
+      img.on('pointerdown', () => {
+        sfx('ui');
+        this.sortie(c);
+      });
     });
 
     const first = cellCenter(0);
@@ -123,7 +132,7 @@ export class StartScene extends Phaser.Scene {
   }
 
   private buildTopBar(): void {
-    const { width } = this.scale;
+    const width = VIEW_W;
     const save = getSave();
 
     const settings = this.add
@@ -135,7 +144,10 @@ export class StartScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     settings.on('pointerover', () => settings.setColor('#ffffff'));
     settings.on('pointerout', () => settings.setColor(C.cyanSoft));
-    settings.on('pointerdown', () => this.scene.start('Settings'));
+    settings.on('pointerdown', () => {
+      sfx('ui');
+      this.scene.start('Settings');
+    });
 
     if (!save.run) return;
 
@@ -165,6 +177,7 @@ export class StartScene extends Phaser.Scene {
       text.setColor('#eaf7ff');
     });
     btn.on('pointerdown', () => {
+      sfx('ui');
       const run = getSave().run;
       if (!run) return;
       this.cameras.main.fadeOut(200, 5, 8, 15);
@@ -182,7 +195,8 @@ export class StartScene extends Phaser.Scene {
   }
 
   private drawAssetMissing(): void {
-    const { width, height } = this.scale;
+    const width = VIEW_W;
+    const height = VIEW_H;
 
     this.add
       .text(width / 2, height / 2 - 46, t('assetMissingTitle'), {
@@ -206,7 +220,8 @@ export class StartScene extends Phaser.Scene {
   }
 
   private drawBackdrop(): void {
-    const { width, height } = this.scale;
+    const width = VIEW_W;
+    const height = VIEW_H;
     const g = this.add.graphics();
     g.fillGradientStyle(0x071021, 0x071021, 0x03060c, 0x03060c, 1);
     g.fillRect(0, 0, width, height);
@@ -225,7 +240,7 @@ export class StartScene extends Phaser.Scene {
   }
 
   private drawTitle(): void {
-    const { width } = this.scale;
+    const width = VIEW_W;
     this.add
       .text(width / 2, 40, t('title'), {
         fontFamily: FONT,

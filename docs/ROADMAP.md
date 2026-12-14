@@ -43,8 +43,12 @@ payload, worse for agent-driven iteration).
   uncapped fallback cards so the panel never runs out.
 - HP/XP/timer/kill HUD, hit flash, camera shake, death screen with stats,
   personal-best flag and restart.
-- Settings screen (language, screen shake, progress, reset save) shown before
-  ship selection.
+- Settings screen (language, sound, screen shake, progress, reset save) shown
+  before ship selection.
+- Procedural WebAudio sound effects: fire, hit, kill, pickup, level-up, damage,
+  boss siren, defeat, UI clicks — no audio assets.
+- 2x internal rendering with camera zoom and resolution-matched text, so the
+  canvas stays crisp when the browser scales it up.
 - Save system in `localStorage`: settings, lifetime/per-ship records, run
   history, and a resumable mid-run snapshot (`Continue`).
 - Asset pipeline: `tools/fetch_chibis.py` reads the community wiki MediaWiki API,
@@ -137,8 +141,10 @@ Do not commit extracted `.skel`/`.atlas` files.
 
 ### Phase 4 — Feel, audio, access
 
-- [ ] Audio: WebAudio-synthesised SFX (shot, hit, level-up, boss) plus a
-      generated ambient loop — no copyrighted audio.
+- [x] Audio: WebAudio-synthesised SFX (shot, hit, kill, pickup, level-up, hurt,
+      boss siren, defeat, UI).
+- [ ] Ambient music loop, generated the same way.
+- [x] HiDPI rendering: 2x canvas, zoomed camera, resolution-matched text.
 - [ ] Touch controls: virtual stick + auto-aim only (the genre already works
       with one stick).
 - [x] Settings screen: language (auto / en / zh), screen shake, records, reset.
@@ -202,6 +208,7 @@ Do not commit extracted `.skel`/`.atlas` files.
 | --- | --- | --- |
 | v0.1 | Playable prototype, 32 chibis, one arena | shipped |
 | v0.1.1 | Settings screen, bilingual UI, save/continue | shipped |
+| v0.1.2 | Sound effects, crisp rendering, clickable upgrade cards | shipped |
 | v0.2 | Ship classes, differentiated weapons | planned |
 | v0.3 | Wave director, elites, boss patterns | planned |
 | v0.4 | Audio, touch controls, settings | planned |

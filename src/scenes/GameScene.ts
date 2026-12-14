@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import manifest from '../data/chibis.json';
+import { sfx } from '../game/audio';
 import {
   formatTime,
   getSave,
@@ -7,7 +8,7 @@ import {
   saveSnapshot,
 } from '../game/save';
 import { t, type StringKey } from '../game/strings';
-import { C, FONT, type Chibi, type Stats } from '../game/types';
+import { C, FONT, RENDER_SCALE, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
 const WORLD_W = 2600;
@@ -68,6 +69,7 @@ export class GameScene extends Phaser.Scene {
   private levelText!: Phaser.GameObjects.Text;
   private killText!: Phaser.GameObjects.Text;
   private lastHud = { hp: -1, level: -1, kills: -1 };
+  private uiRoot!: Phaser.GameObjects.Container;
   private overlay?: Phaser.GameObjects.Container;
   private pendingOptions: UpgradeDef[] = [];
 
@@ -133,6 +135,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    // The canvas renders at RENDER_SCALE x the design size; zooming the camera by
+    // the same factor keeps every layout constant in 960x540 units.
+    this.cameras.main.setZoom(RENDER_SCALE);
     this.makeTextures();
     this.buildWorld();
     this.buildPlayer();
@@ -297,8 +302,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   private buildHud(): void {
-    const { width, height } = this.scale;
-    const ui = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
+    const width = VIEW_W;
+    const height = VIEW_H;
+
+    // UI lives in a container that is moved to the camera's top-left every frame
+    // instead of using scrollFactor 0: scrollFactor 0 also ignores the camera
+    // zoom, which breaks both the layout and pointer hit-testing.
+    const ui = this.add.container(0, 0).setDepth(1000);
+    this.uiRoot = ui;
 
     const panel = this.add
       .rectangle(16, 14, 286, 66, C.panel, 0.72)
@@ -337,6 +348,12 @@ export class GameScene extends Phaser.Scene {
     ui.add([panel, this.levelText, hpBg, this.hpFill, this.hpText, this.timerText, this.killText, xpBg, this.xpFill]);
   }
 
+  /** Pin the UI container to the top-left of the camera's view. */
+  private syncUiRoot(): void {
+    const view = this.cameras.main.worldView;
+    this.uiRoot.setPosition(view.x, view.y);
+  }
+
   private feetBody(sprite: Sprite, wPx: number, hPx: number): void {
     const s = sprite.scaleX || 1;
     const body = sprite.body as Phaser.Physics.Arcade.Body;
@@ -350,6 +367,8 @@ export class GameScene extends Phaser.Scene {
   // =========================================================================
 
   update(_time: number, delta: number): void {
+    this.syncUiRoot();
+
     if (this.input.keyboard?.checkDown(this.keys.R, 200) && (this.dead || this.paused)) {
       this.scene.restart({ starterId: this.starter.id });
       return;
@@ -418,6 +437,7 @@ export class GameScene extends Phaser.Scene {
       this.spawnBullet(base + offset);
     }
     this.player.setFlipX(target.x < this.player.x);
+    sfx('shoot');
   }
 
   private spawnBullet(angle: number): void {
@@ -474,8 +494,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnPoint(): Phaser.Math.Vector2 {
-    const cam = this.cameras.main;
-    const radius = Math.max(cam.width, cam.height) * 0.74;
+    const radius = Math.max(VIEW_W, VIEW_H) * 0.74;
     const a = Math.random() * Math.PI * 2;
     return new Phaser.Math.Vector2(
       Phaser.Math.Clamp(this.player.x + Math.cos(a) * radius, 40, WORLD_W - 40),
@@ -512,6 +531,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnBoss(): void {
+    sfx('boss');
     const pool = CHIBIS.filter((c) => c.id !== this.starter.id);
     const c = pool[Math.floor(Math.random() * pool.length)];
     const p = this.spawnPoint();
@@ -634,7 +654,7 @@ export class GameScene extends Phaser.Scene {
     this.timerText.setText(`${mm}:${ss}`);
 
     const need = this.xpNeed;
-    this.xpFill.width = (this.scale.width - 48) * Phaser.Math.Clamp(this.xp / need, 0, 1);
+    this.xpFill.width = (VIEW_W - 48) * Phaser.Math.Clamp(this.xp / need, 0, 1);
   }
 
   // =========================================================================
@@ -650,6 +670,7 @@ export class GameScene extends Phaser.Scene {
 
     this.damageEnemy(e, dmg);
     this.sparks.emitParticleAt(b.x, b.y, crit ? 8 : 4);
+    sfx('hit');
 
     if (hits >= this.stats.pierce) {
       b.disableBody(true, true);
@@ -675,6 +696,7 @@ export class GameScene extends Phaser.Scene {
 
     this.kills += 1;
     this.sparks.emitParticleAt(e.x, e.y - 20, boss ? 40 : 8);
+    sfx('kill');
 
     for (let i = 0; i < xp; i++) {
       const gx = e.x + Phaser.Math.Between(-14, 14);
@@ -692,6 +714,7 @@ export class GameScene extends Phaser.Scene {
     if (boss) {
       this.shake(180, 0.012);
       this.showBanner(t('bossDown'));
+      sfx('boss');
     }
 
     e.disableBody(true, true);
@@ -701,6 +724,7 @@ export class GameScene extends Phaser.Scene {
     if (!g.active) return;
     this.xp += (g.getData('value') as number) ?? 1;
     g.disableBody(true, true);
+    sfx('pickup');
     while (this.xp >= this.xpNeed) {
       this.xp -= this.xpNeed;
       this.level += 1;
@@ -717,6 +741,7 @@ export class GameScene extends Phaser.Scene {
     const dmg = e.getData('dmg') as number;
     this.hp -= dmg;
     this.invulnUntil = this.time.now + 850;
+    sfx('hurt');
 
     this.shake(120, 0.008);
     this.cameras.main.flash(90, 120, 10, 20, false);
@@ -858,10 +883,12 @@ export class GameScene extends Phaser.Scene {
     this.writeSnapshot();
 
     const options = this.rollOptions();
-    const { width, height } = this.scale;
+    const width = VIEW_W;
+    const height = VIEW_H;
 
-    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(2000);
+    const overlay = this.add.container(0, 0);
     this.overlay = overlay;
+    this.uiRoot.add(overlay);
     this.pendingOptions = options;
 
     const dim = this.add.rectangle(0, 0, width, height, 0x03060c, 0.72).setOrigin(0).setInteractive();
@@ -957,11 +984,14 @@ export class GameScene extends Phaser.Scene {
 
     overlay.setAlpha(0);
     this.tweens.add({ targets: overlay, alpha: 1, duration: 160 });
+
+    sfx('levelup');
   }
 
   private chooseUpgrade(u: UpgradeDef): void {
     if (!this.paused || !this.overlay) return;
 
+    sfx('ui');
     u.apply();
     this.taken.set(u.id, (this.taken.get(u.id) ?? 0) + 1);
     this.pendingLevelUps -= 1;
@@ -999,9 +1029,12 @@ export class GameScene extends Phaser.Scene {
       isBestTime: false,
     });
     this.bestBefore = result.isBestTime ? result.time : this.bestBefore;
+    sfx('defeat');
 
-    const { width, height } = this.scale;
-    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(3000);
+    const width = VIEW_W;
+    const height = VIEW_H;
+    const overlay = this.add.container(0, 0);
+    this.uiRoot.add(overlay);
     const dim = this.add.rectangle(0, 0, width, height, 0x03060c, 0.82).setOrigin(0).setInteractive();
     overlay.add(dim);
 
@@ -1057,7 +1090,10 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5);
     btn.on('pointerover', () => btn.setFillStyle(0x1d4666));
     btn.on('pointerout', () => btn.setFillStyle(C.panelHi));
-    btn.on('pointerdown', () => this.scene.restart({ starterId: this.starter.id }));
+    btn.on('pointerdown', () => {
+      sfx('ui');
+      this.scene.restart({ starterId: this.starter.id });
+    });
 
     const back = this.add
       .text(width / 2, height / 2 + 124, t('backToRoster'), {
@@ -1067,7 +1103,10 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
-    back.on('pointerdown', () => this.scene.start('Start'));
+    back.on('pointerdown', () => {
+      sfx('ui');
+      this.scene.start('Start');
+    });
 
     overlay.add([btn, btnText, back]);
   }
@@ -1095,25 +1134,24 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showBanner(text: string): void {
-    const t = this.add
-      .text(this.scale.width / 2, 150, text, {
+    const banner = this.add
+      .text(VIEW_W / 2, 150, text, {
         fontFamily: FONT,
         fontSize: '26px',
         fontStyle: 'bold',
         color: '#ffd479',
       })
       .setOrigin(0.5)
-      .setScrollFactor(0)
-      .setDepth(1500)
       .setShadow(0, 0, '#ff9a3c', 16, false, true);
+    this.uiRoot.add(banner);
 
     this.tweens.add({
-      targets: t,
+      targets: banner,
       y: 120,
       alpha: 0,
       duration: 1400,
       ease: 'Cubic.easeOut',
-      onComplete: () => t.destroy(),
+      onComplete: () => banner.destroy(),
     });
   }
 }

@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
+import { setAudioEnabled, sfx, unlockAudio } from '../game/audio';
 import { formatTime, getSave, patch, resetSave } from '../game/save';
 import { initLocale, t, type Locale } from '../game/strings';
-import { C, FONT } from '../game/types';
+import { C, FONT, RENDER_SCALE, VIEW_H, VIEW_W } from '../game/types';
 
-const PANEL = { x: 170, y: 148, w: 620, h: 268 };
-const ROW = { label: 200, controlRight: 760, y0: 196, step: 66 };
+const PANEL = { x: 170, y: 106, w: 620, h: 340 };
+const ROW = { label: 200, controlRight: 760, y0: 148, step: 70 };
+const START_Y = 486;
 
 export class SettingsScene extends Phaser.Scene {
   private resetArmed = false;
@@ -16,10 +18,15 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.cameras.main.setZoom(RENDER_SCALE);
+    // Zoom keeps the scroll position fixed, so re-centre the view on the design
+    // area (0,0)-(VIEW_W,VIEW_H) instead of the top-left of the larger canvas.
+    this.cameras.main.centerOn(VIEW_W / 2, VIEW_H / 2);
     this.resetArmed = false;
     this.drawBackdrop();
     this.drawPanel();
     this.drawLanguageRow();
+    this.drawSoundRow();
     this.drawShakeRow();
     this.drawProgressRow();
     this.drawStartButton();
@@ -28,10 +35,8 @@ export class SettingsScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
 
   private drawPanel(): void {
-    const { width } = this.scale;
-
     this.add
-      .text(width / 2, 70, t('settingsTitle'), {
+      .text(VIEW_W / 2, 62, t('settingsTitle'), {
         fontFamily: FONT,
         fontSize: '30px',
         fontStyle: 'bold',
@@ -98,9 +103,6 @@ export class SettingsScene extends Phaser.Scene {
   private drawLanguageRow(): void {
     this.rowLabel(0, t('language'));
 
-    const pref = getSave().settings.locale;
-    const active: Locale | 'auto' = pref;
-
     this.segment(
       0,
       [
@@ -108,7 +110,7 @@ export class SettingsScene extends Phaser.Scene {
         { id: 'en', label: 'English' },
         { id: 'zh', label: '中文' },
       ],
-      active,
+      getSave().settings.locale as Locale | 'auto',
       (id) => {
         patch((data) => {
           data.settings.locale = id as 'auto' | 'en' | 'zh';
@@ -119,9 +121,9 @@ export class SettingsScene extends Phaser.Scene {
     );
   }
 
-  private drawShakeRow(): void {
-    this.rowLabel(1, t('shake'));
-    const on = getSave().settings.shake;
+  private drawSoundRow(): void {
+    this.rowLabel(1, t('sound'));
+    const on = getSave().settings.sound;
 
     this.segment(
       1,
@@ -131,9 +133,34 @@ export class SettingsScene extends Phaser.Scene {
       ],
       on ? 'on' : 'off',
       (id) => {
+        const enabled = id === 'on';
+        if (enabled) unlockAudio();
+        patch((data) => {
+          data.settings.sound = enabled;
+        });
+        setAudioEnabled(enabled);
+        if (enabled) sfx('ui');
+        this.scene.restart();
+      }
+    );
+  }
+
+  private drawShakeRow(): void {
+    this.rowLabel(2, t('shake'));
+    const on = getSave().settings.shake;
+
+    this.segment(
+      2,
+      [
+        { id: 'on', label: t('on') },
+        { id: 'off', label: t('off') },
+      ],
+      on ? 'on' : 'off',
+      (id) => {
         patch((data) => {
           data.settings.shake = id === 'on';
         });
+        sfx('ui');
         this.scene.restart();
       }
     );
@@ -141,12 +168,12 @@ export class SettingsScene extends Phaser.Scene {
 
   private drawProgressRow(): void {
     const save = getSave();
-    this.rowLabel(2, t('progress'));
+    this.rowLabel(3, t('progress'));
 
     this.add
       .text(
         ROW.label,
-        ROW.y0 + 2 * ROW.step + 22,
+        ROW.y0 + 3 * ROW.step + 22,
         t('progressValue', {
           runs: save.totals.runs,
           best: formatTime(save.totals.bestTime),
@@ -158,7 +185,7 @@ export class SettingsScene extends Phaser.Scene {
 
     const w = 150;
     const x = ROW.controlRight - w / 2;
-    const y = ROW.y0 + 2 * ROW.step;
+    const y = ROW.y0 + 3 * ROW.step;
 
     const box = this.add
       .rectangle(x, y, w, 38, 0x0a1626, 0.9)
@@ -194,14 +221,12 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   private drawStartButton(): void {
-    const { width, height } = this.scale;
-
     const btn = this.add
-      .rectangle(width / 2, height - 60, 260, 54, C.panelHi)
+      .rectangle(VIEW_W / 2, START_Y, 260, 52, C.panelHi)
       .setStrokeStyle(2, C.cyan)
       .setInteractive({ useHandCursor: true });
     const label = this.add
-      .text(width / 2, height - 60, t('start'), {
+      .text(VIEW_W / 2, START_Y, t('start'), {
         fontFamily: FONT,
         fontSize: '20px',
         color: '#eaf7ff',
@@ -217,37 +242,36 @@ export class SettingsScene extends Phaser.Scene {
       label.setColor('#eaf7ff');
     });
     btn.on('pointerdown', () => {
-      this.cameras.main.fadeOut(180, 5, 8, 15);
-      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-        this.scene.start('Start');
-      });
+      sfx('ui');
+      this.leave();
     });
 
     // keyboard: Enter / Space also starts
-    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('Start'));
-    this.input.keyboard?.once('keydown-SPACE', () => this.scene.start('Start'));
+    this.input.keyboard?.once('keydown-ENTER', () => this.leave());
+    this.input.keyboard?.once('keydown-SPACE', () => this.leave());
+  }
 
-    this.add
-      .text(width / 2, height - 22, 'Enter', { fontFamily: FONT, fontSize: '11px', color: C.dim })
-      .setOrigin(0.5)
-      .setAlpha(0.6);
+  private leave(): void {
+    this.cameras.main.fadeOut(180, 5, 8, 15);
+    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      this.scene.start('Start');
+    });
   }
 
   private drawBackdrop(): void {
-    const { width, height } = this.scale;
     const g = this.add.graphics();
     g.fillGradientStyle(0x071021, 0x071021, 0x03060c, 0x03060c, 1);
-    g.fillRect(0, 0, width, height);
+    g.fillRect(0, 0, VIEW_W, VIEW_H);
 
     g.lineStyle(1, C.line, 0.35);
-    for (let x = 0; x <= width; x += 48) g.lineBetween(x, 0, x, height);
-    for (let y = 0; y <= height; y += 48) g.lineBetween(0, y, width, y);
+    for (let x = 0; x <= VIEW_W; x += 48) g.lineBetween(x, 0, x, VIEW_H);
+    for (let y = 0; y <= VIEW_H; y += 48) g.lineBetween(0, y, VIEW_W, y);
 
     g.lineStyle(1, C.cyan, 0.12);
-    g.strokeCircle(width / 2, height / 2, 260);
+    g.strokeCircle(VIEW_W / 2, VIEW_H / 2, 260);
 
     const glow = this.add.graphics();
     glow.fillStyle(C.cyan, 0.05);
-    glow.fillCircle(width / 2, 300, 280);
+    glow.fillCircle(VIEW_W / 2, 280, 280);
   }
 }

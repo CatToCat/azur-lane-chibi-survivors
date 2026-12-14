@@ -45,7 +45,7 @@ forces Chinese for a single session.
 
 Everything persists in `localStorage` under `azl-chibi-survivors/v1`:
 
-- **Settings** — language and screen-shake preference.
+- **Settings** — language, sound effects and screen-shake preference.
 - **Records** — runs, best survival time, best kill count, lifetime totals, and
   a 12-entry history of recent sorties. The best record per ship is shown under
   the roster name.
@@ -69,12 +69,31 @@ Nothing leaves the browser; there is no account and no backend.
 6. Survive as long as you can; the death screen reports time, kills and level,
    and flags a new personal best.
 
+## Presentation
+
+The canvas renders at **2x the logical 960x540 grid** (`RENDER_SCALE` in
+`src/game/types.ts`): the camera zooms by the same factor and every text object
+renders its glyphs at that resolution, so the game stays sharp when the browser
+scales it up instead of blurring a 960x540 canvas. UI is pinned to the camera by
+a container that follows the world view each frame — `scrollFactor(0)` is avoided
+because it also ignores camera zoom and breaks pointer hit-testing.
+
+## Audio
+
+All sound effects are synthesised with WebAudio at runtime (`src/game/audio.ts`)
+— no audio files, no licensing questions. Fire, hit, kill, pickup, level-up,
+damage, boss siren and death each have their own short voice, and every sound is
+throttled per type so a screen full of enemies cannot flood the mixer. Audio
+starts on the first click or keypress (browser autoplay rules) and can be turned
+off in settings.
+
 ## Project layout
 
 ```
 tools/fetch_chibis.py       asset pipeline: wiki API -> download -> trim -> manifest
 public/chibi/               generated sprites (git-ignored)
 src/data/chibis.json        committed manifest of ship ids, names, dimensions
+src/game/audio.ts           procedural WebAudio sound effects
 src/game/strings.ts         all player-facing copy (en + zh)
 src/game/save.ts            localStorage save: settings, records, run snapshot
 src/game/types.ts           palette, shared types

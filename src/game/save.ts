@@ -14,6 +14,7 @@ export type LocalePref = 'auto' | 'en' | 'zh';
 export interface Settings {
   locale: LocalePref;
   shake: boolean;
+  sound: boolean;
 }
 
 export interface ShipRecord {
@@ -61,7 +62,7 @@ export interface SaveData {
 function defaults(): SaveData {
   return {
     version: 1,
-    settings: { locale: 'auto', shake: true },
+    settings: { locale: 'auto', shake: true, sound: true },
     totals: { runs: 0, bestTime: 0, bestKills: 0, totalKills: 0, totalTime: 0 },
     ships: {},
     history: [],
