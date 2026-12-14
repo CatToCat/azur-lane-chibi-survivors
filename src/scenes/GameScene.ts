@@ -11,6 +11,7 @@ import { t, type StringKey } from '../game/strings';
 import { getShipProfile, HULL_INFO, type ShipProfile } from '../game/ships';
 import { getTechBonus } from '../game/tech';
 import { MODIFIER_INFO, SCRIPTED_EVENTS, type EliteModifier, type WaveEvent } from '../game/waves';
+import { getStage, type StageId } from '../game/stages';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
@@ -42,6 +43,8 @@ type ArchKey = keyof typeof ARCHETYPES;
 export class GameScene extends Phaser.Scene {
   // --- runtime state -------------------------------------------------------
   private starter!: Chibi;
+  private stageId: StageId = 'solomon';
+  private nextEmpAt = 16;
   private shipProfile!: ShipProfile;
   private stats!: Stats;
   private hp = 100;
@@ -108,7 +111,9 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { starterId?: string; resume?: boolean }): void {
+  init(data: { starterId?: string; stageId?: StageId; resume?: boolean }): void {
+    this.stageId = data.stageId ?? 'solomon';
+    this.nextEmpAt = 16;
     const snapshot = data.resume ? getSave().run : null;
 
     this.starter =
@@ -308,6 +313,38 @@ export class GameScene extends Phaser.Scene {
     g.clear();
 
 
+    // Mirror Sea floor tile (cyan/magenta digital grid)
+    g.fillStyle(0x061424, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.lineStyle(1, 0x1f466b, 0.65);
+    g.strokeRect(0, 0, 64, 64);
+    g.lineStyle(1, 0xff1f6d, 0.4);
+    g.strokeCircle(32, 32, 14);
+    g.generateTexture('px_floor_mirror', 64, 64);
+    g.clear();
+
+    // Arctic Convoy floor tile (glacial blue with ice frost)
+    g.fillStyle(0x0c2238, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.lineStyle(1, 0x5cbbe8, 0.45);
+    g.strokeRect(0, 0, 64, 64);
+    g.lineStyle(1, 0x8fe3ff, 0.3);
+    g.lineBetween(0, 0, 32, 32);
+    g.lineBetween(32, 32, 64, 12);
+    g.generateTexture('px_floor_arctic', 64, 64);
+    g.clear();
+
+    // Iceberg obstacle (arctic stage)
+    g.fillStyle(0x8fe3ff, 0.85);
+    g.fillPoints([
+      new Phaser.Math.Vector2(24, 4),
+      new Phaser.Math.Vector2(44, 16),
+      new Phaser.Math.Vector2(40, 42),
+      new Phaser.Math.Vector2(8, 38),
+      new Phaser.Math.Vector2(4, 18),
+    ], true);
+    g.generateTexture('px_iceberg', 48, 48);
+    g.clear();
     // arena floor grid tile (64x64) - rendered as a TileSprite for silky-smooth
     // hardware scrolling without the line-flicker of raw Graphics lines.
     g.fillStyle(0x071120, 1);
@@ -357,9 +394,24 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(C.bg);
 
     // Smooth hardware-tiled grid floor
+    const stg = getStage(this.stageId);
     this.add
-      .tileSprite(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 'px_floor_tile')
+      .tileSprite(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, stg.floorTexture)
       .setDepth(0);
+
+    // Stage hazards
+    if (this.stageId === 'arctic') {
+      const rnd = new Phaser.Math.RandomDataGenerator(['ice']);
+      for (let i = 0; i < 14; i++) {
+        const ix = rnd.between(120, WORLD_W - 120);
+        const iy = rnd.between(120, WORLD_H - 120);
+        const ice = this.physics.add.staticImage(ix, iy, 'px_iceberg').setDepth(8);
+        this.physics.add.collider(this.enemies, ice);
+        this.physics.add.collider(this.bullets, ice, (bObj) => {
+          (bObj as Sprite).disableBody(true, true);
+        });
+      }
+    }
 
     const ground = this.add.graphics().setDepth(1);
 
@@ -639,6 +691,12 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.tickHud();
+
+    // Mirror Sea periodic EMP hazard pulse
+    if (this.stageId === 'mirror' && this.elapsed >= this.nextEmpAt) {
+      this.nextEmpAt = this.elapsed + 18;
+      this.triggerEmpPulse();
+    }
 
     if (Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) {
       this.triggerUltimate();
@@ -1474,6 +1532,34 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+
+  /** Mirror Sea EMP field discharge */
+  private triggerEmpPulse(): void {
+    sfx('explosion');
+    this.cameras.main.flash(120, 79, 209, 255, false);
+    this.shake(160, 0.01);
+    this.showBanner('SIREN EMP DISCHARGE');
+
+    const wave = this.add.circle(this.player.x, this.player.y, 20, 0x4fd1ff, 0.4).setDepth(22);
+    this.tweens.add({
+      targets: wave,
+      radius: 360,
+      alpha: 0,
+      duration: 650,
+      ease: 'Cubic.easeOut',
+      onComplete: () => wave.destroy(),
+    });
+
+    // Stuns/damages enemies caught in the EMP
+    for (const obj of this.enemies.getChildren()) {
+      const e = obj as Sprite;
+      if (!e.active) continue;
+      const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, e.x, e.y);
+      if (d < 360) {
+        this.damageEnemy(e, 28);
+      }
+    }
+  }
 
   // =========================================================================
   // ultimate skill

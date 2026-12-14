@@ -4,6 +4,7 @@ import { sfx } from '../game/audio';
 import { formatTime, getSave, shipRecord } from '../game/save';
 import { getShipProfile, HULL_INFO } from '../game/ships';
 import { isShipUnlocked, UNLOCK_RULES } from '../game/tech';
+import { STAGES, type StageId } from '../game/stages';
 import { t } from '../game/strings';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi } from '../game/types';
 
@@ -11,6 +12,8 @@ const CHIBIS = manifest as Chibi[];
 
 export class StartScene extends Phaser.Scene {
   private selected = CHIBIS[0];
+  private selectedStage: StageId = 'solomon';
+  private stageButtons: { id: StageId; box: Phaser.GameObjects.Rectangle; txt: Phaser.GameObjects.Text }[] = [];
   private highlight?: Phaser.GameObjects.Rectangle;
   private hoverLabel!: Phaser.GameObjects.Text;
   private bestLabel!: Phaser.GameObjects.Text;
@@ -120,20 +123,22 @@ export class StartScene extends Phaser.Scene {
     this.highlight.setVisible(true);
 
     this.hoverLabel = this.add
-      .text(width / 2, 470, this.selected.name, {
+      .text(width / 2, 452, this.selected.name, {
         fontFamily: FONT,
-        fontSize: '22px',
+        fontSize: '21px',
         color: C.text,
       })
       .setOrigin(0.5);
 
     this.classLabel = this.add
-      .text(width / 2, 490, '', { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: C.cyanSoft })
+      .text(width / 2, 474, '', { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: C.cyanSoft })
       .setOrigin(0.5);
 
     this.bestLabel = this.add
-      .text(width / 2, 508, '', { fontFamily: FONT, fontSize: '11px', color: C.dim })
+      .text(width / 2, 492, '', { fontFamily: FONT, fontSize: '11px', color: C.dim })
       .setOrigin(0.5);
+
+    this.drawStageSelector();
 
     this.refreshSelectionLabel();
 
@@ -147,6 +152,52 @@ export class StartScene extends Phaser.Scene {
     this.tweens.add({ targets: hint, alpha: 0.35, duration: 1400, yoyo: true, repeat: -1 });
 
     this.buildTopBar();
+  }
+
+  private drawStageSelector(): void {
+    const width = VIEW_W;
+    const stageY = 512;
+    const btnW = 126;
+    const gap = 12;
+    const totalW = STAGES.length * btnW + (STAGES.length - 1) * gap;
+    const left = (width - totalW) / 2 + btnW / 2;
+
+    this.stageButtons = [];
+
+    STAGES.forEach((stg, i) => {
+      const bx = left + i * (btnW + gap);
+      const isCur = stg.id === this.selectedStage;
+
+      const box = this.add
+        .rectangle(bx, stageY, btnW, 26, isCur ? C.panelHi : 0x07111c, 0.95)
+        .setStrokeStyle(isCur ? 1.5 : 1, isCur ? C.cyan : C.line)
+        .setInteractive({ useHandCursor: true });
+
+      const txt = this.add
+        .text(bx, stageY, `${stg.icon} ${t(stg.nameKey as any)}`, {
+          fontFamily: FONT,
+          fontSize: '11px',
+          color: isCur ? '#eaf7ff' : C.dim,
+        })
+        .setOrigin(0.5);
+
+      box.on('pointerdown', () => {
+        sfx('ui');
+        this.selectedStage = stg.id;
+        this.updateStageHighlight();
+      });
+
+      this.stageButtons.push({ id: stg.id, box, txt });
+    });
+  }
+
+  private updateStageHighlight(): void {
+    for (const b of this.stageButtons) {
+      const active = b.id === this.selectedStage;
+      b.box.setFillStyle(active ? C.panelHi : 0x07111c, 0.95);
+      b.box.setStrokeStyle(active ? 1.5 : 1, active ? C.cyan : C.line);
+      b.txt.setColor(active ? '#eaf7ff' : C.dim);
+    }
   }
 
   private refreshSelectionLabel(): void {
@@ -247,7 +298,7 @@ export class StartScene extends Phaser.Scene {
   private sortie(c: Chibi): void {
     this.cameras.main.fadeOut(220, 5, 8, 15);
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-      this.scene.start('Game', { starterId: c.id });
+      this.scene.start('Game', { starterId: c.id, stageId: this.selectedStage });
     });
   }
 
