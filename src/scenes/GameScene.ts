@@ -69,6 +69,9 @@ export class GameScene extends Phaser.Scene {
   private aegisReady = true;
   private aegisTimer = 0;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private rain!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private stormActive = false;
+  private nextLightningAt = 0;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   // --- hud -----------------------------------------------------------------
@@ -109,6 +112,8 @@ export class GameScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.isPauseMenuOpen = false;
     this.toastContainer = undefined;
+    this.stormActive = false;
+    this.nextLightningAt = 0;
     this.triggeredEvents = new Set<number>();
     this.hitStopActive = false;
     this.aegisReady = true;
@@ -325,6 +330,20 @@ export class GameScene extends Phaser.Scene {
 
   private buildWorld(): void {
     this.physics.world.setBounds(0, 0, WORLD_W, WORLD_H);
+    // Atmospheric rain particles that activate during storm phase (t > 90s)
+    this.rain = this.add.particles(0, 0, 'px_spark', {
+      x: { min: 0, max: WORLD_W },
+      y: 0,
+      lifespan: 1100,
+      speedY: { min: 380, max: 540 },
+      speedX: { min: -110, max: -70 },
+      scaleY: { start: 2.2, end: 0.4 },
+      scaleX: 0.3,
+      alpha: { start: 0.35, end: 0 },
+      quantity: 2,
+      emitting: false,
+    }) as Phaser.GameObjects.Particles.ParticleEmitter;
+    this.rain.setDepth(18);
     this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H);
     this.cameras.main.setBackgroundColor(C.bg);
 
@@ -594,6 +613,20 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.tickHud();
+
+    // Dynamic storm transition at 90s
+    if (this.elapsed >= 90 && !this.stormActive) {
+      this.stormActive = true;
+      this.rain.start();
+      this.showBanner(t('stormWarning'));
+      this.nextLightningAt = this.elapsed + 18;
+    }
+
+    if (this.stormActive && this.elapsed >= this.nextLightningAt) {
+      this.nextLightningAt = this.elapsed + Phaser.Math.Between(18, 28);
+      this.cameras.main.flash(70, 180, 210, 255, false);
+      sfx('shoot_shell');
+    }
 
     this.snapTimer += dt;
     if (this.snapTimer >= 5) {

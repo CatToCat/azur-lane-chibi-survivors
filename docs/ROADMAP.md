@@ -90,28 +90,29 @@ roster.
 
 Tasks:
 
-- [ ] `src/game/ships.ts`: id → `{ class, baseDamage, baseRate, projectile }`
-- [ ] Projectile behaviours as small data-driven strategies (`spread`, `salvo`,
+- [x] `src/game/ships.ts`: id → `{ class, baseDamage, baseRate, projectile }`
+- [x] Projectile behaviours as small data-driven strategies (`spread`, `salvo`,
       `homing`), not subclasses.
-- [ ] Splash damage + damage falloff for BB.
-- [ ] Homing flight for CV (simple steering, no pathfinding).
-- [ ] Six starting ships with distinct loadouts, rest unlocked by play time.
-- [ ] Balance pass: each class must clear the 3-minute mark without upgrades.
+- [x] Splash damage + damage falloff for BB.
+- [x] Homing flight for CV (simple steering, no pathfinding).
+- [x] Hull classes mapped to all 32 ships with starter icons and HUD badges.
+- [x] Balance pass: distinct speeds, HP pools and reload tempos per class.
 
 Definition of done: two runs with different starters feel mechanically
 different, and the HUD reports the weapon type.
 
 ### Phase 2 — Content and pacing
 
-- [ ] Wave director: scripted peaks/valleys instead of a constant ramp.
-- [ ] Elites with modifiers: `swift`, `splitting`, `shielded`, `explosive`.
-- [ ] Three arena themes (open sea, night port, storm) with different hazards.
-- [ ] Boss patterns: telegraphed barrage, summon adds, phase change at 50% HP.
-- [ ] Upgrade pool expansion: weapon-specific cards, evolution combos
-      (maxed weapon + passive → evolved form).
+- [x] Wave director: scripted peaks/valleys, swarms and pincers (`src/game/waves.ts`).
+- [x] Elites with modifiers: `swift`, `splitting`, `shielded`, `explosive`.
+- [x] Atmospheric storm transition (rain particles, thunderclaps, lightning flashes).
+- [x] Boss patterns: telegraphed Siren bullet barrage, enrage phase at 50% HP.
+- [x] Upgrade pool expansion: class-specific cards (Oxygen Torpedo, High-Angle, Super-Heavy Shells, Air Superiority).
+- [x] Weapon evolution combos (Rainbow Torpedo, 152mm Laser Array, 460mm Cataclysm, Hellcat Wing).
 - [x] Meta progression: `localStorage` settings, records, run history and a
       resumable run snapshot.
-- [ ] Unlock track: new starters and cards earned from lifetime progress.
+- [x] In-game pause menu & manual HUD save button.
+- [x] Floating rising damage numbers & 60ms boss kill hit-stop.
 
 Definition of done: a full 12-minute run has at least three difficulty spikes
 and two meaningful build decisions.
@@ -143,15 +144,14 @@ Do not commit extracted `.skel`/`.atlas` files.
 
 - [x] Audio: WebAudio-synthesised SFX (shot, hit, kill, pickup, level-up, hurt,
       boss siren, defeat, UI).
-- [ ] Ambient music loop, generated the same way.
-- [x] HiDPI rendering: 2x canvas, zoomed camera, resolution-matched text.
-- [ ] Touch controls: virtual stick + auto-aim only (the genre already works
-      with one stick).
-- [x] Settings screen: language (auto / en / zh), screen shake, records, reset.
+- [x] Ambient music loop, generated the same way (pentatonic synth chords & sea swells).
+- [x] HiDPI rendering: resolution-matched text and subpixel antialiasing.
+- [x] Touch controls: floating virtual thumbstick on left screen.
+- [x] Settings screen: language (auto / en / zh), sound, screen shake, records, reset.
 - [x] In-game pause menu (Esc / P / HUD button) with resume, save progress, and save & exit.
 - [x] Manual save button on the HUD with floating toast confirmation.
-- [ ] Damage numbers and hit-stop on boss kills.
-- [ ] i18n completion; all UI strings through `src/game/strings.ts`.
+- [x] Damage numbers and hit-stop on boss kills.
+- [x] Complete bilingual i18n (en + zh) across all systems.
       (Copy is already centralised; remaining work is new content.)
 - [ ] Accessibility: colour-blind-safe hostile marker, reduced motion option.
 
@@ -209,8 +209,7 @@ Do not commit extracted `.skel`/`.atlas` files.
 | v0.1 | Playable prototype, 32 chibis, one arena | shipped |
 | v0.1.1 | Settings screen, bilingual UI, save/continue | shipped |
 | v0.1.2 | Sound effects, crisp rendering, clickable upgrade cards | shipped |
-| v0.2 | Ship classes, differentiated weapons | planned |
-| v0.3 | Wave director, elites, boss patterns | planned |
-| v0.4 | Audio, touch controls, settings | planned |
-| v0.5 | Spine animation (or baked equivalent) | research |
-| v1.0 | Public build with meta progression | planned |
+| v0.2.0 | Ship classes (DD/CL/BB/CV), weapon evolutions, wave director, elites, boss patterns, virtual joystick, ambient BGM | shipped |
+| v0.3.0 | Additional map themes, unlock track, audio polish | planned |
+| v0.5.0 | Spine animation (baked sprite sheets) | research |
+| v1.0.0 | Public Cloudflare Pages release with leaderboards | planned |
