@@ -89,6 +89,10 @@ export class GameScene extends Phaser.Scene {
   private isPauseMenuOpen = false;
   private toastContainer?: Phaser.GameObjects.Container;
   private rerollsLeft = 0;
+  private ultCd = 32;
+  private ultTimer = 25; // almost ready at start
+  private ultBtn!: Phaser.GameObjects.Rectangle;
+  private ultLabel!: Phaser.GameObjects.Text;
   private joyBase?: Phaser.GameObjects.Arc;
   private joyThumb?: Phaser.GameObjects.Arc;
   private joyActive = false;
@@ -152,6 +156,7 @@ export class GameScene extends Phaser.Scene {
     };
 
     this.rerollsLeft = tech.rerolls;
+    this.ultTimer = 25;
     this.hp = this.stats.maxHp;
     this.level = 1;
     this.xp = 0;
@@ -183,7 +188,7 @@ export class GameScene extends Phaser.Scene {
     this.bindCollisions();
 
     this.keys = this.input.keyboard!.addKeys(
-      'W,A,S,D,UP,LEFT,DOWN,RIGHT,R,ONE,TWO,THREE,ESC,P'
+      'W,A,S,D,UP,LEFT,DOWN,RIGHT,R,ONE,TWO,THREE,ESC,P,SPACE'
     ) as Record<string, Phaser.Input.Keyboard.Key>;
 
     // Keep shadow & ally ring locked to player position AFTER physics steps,
@@ -540,6 +545,23 @@ export class GameScene extends Phaser.Scene {
     const xpBg = this.add.rectangle(24, height - 18, width - 48, 8, 0x0a2233).setOrigin(0, 0.5);
     this.xpFill = this.add.rectangle(24, height - 18, 0, 8, C.xp).setOrigin(0, 0.5);
 
+    // Ultimate skill button (bottom-right above XP bar)
+    const ultBtn = this.add
+      .rectangle(width - 70, height - 52, 108, 36, C.panel, 0.9)
+      .setStrokeStyle(1.5, C.line)
+      .setInteractive({ useHandCursor: true });
+    this.ultBtn = ultBtn;
+
+    const ultLabel = this.add
+      .text(width - 70, height - 52, '⚡ 80%', { fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: C.dim })
+      .setOrigin(0.5);
+    this.ultLabel = ultLabel;
+
+    ultBtn.on('pointerdown', () => {
+      this.triggerUltimate();
+    });
+
+    ui.add([ultBtn, ultLabel]);
     ui.add([
       panel,
       this.levelText,
@@ -617,6 +639,26 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.tickHud();
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) {
+      this.triggerUltimate();
+    }
+
+    if (!this.dead && !this.paused) {
+      if (this.ultTimer < this.ultCd) {
+        this.ultTimer += dt;
+        const pct = Math.min(100, Math.floor((this.ultTimer / this.ultCd) * 100));
+        if (this.ultTimer >= this.ultCd) {
+          this.ultLabel.setText('⚡ READY').setColor(C.gold);
+          this.ultBtn.setStrokeStyle(2, 0xffd479);
+          sfx('levelup');
+          this.showToast(t('ultimateReady'));
+        } else {
+          this.ultLabel.setText(`⚡ ${pct}%`).setColor(C.dim);
+          this.ultBtn.setStrokeStyle(1, C.line);
+        }
+      }
+    }
 
     // Dynamic storm transition at 90s
     if (this.elapsed >= 90 && !this.stormActive) {
@@ -1430,6 +1472,79 @@ export class GameScene extends Phaser.Scene {
       stopBgm();
       endJoy();
     });
+  }
+
+
+  // =========================================================================
+  // ultimate skill
+  // =========================================================================
+
+  private triggerUltimate(): void {
+    if (this.paused || this.dead || this.ultTimer < this.ultCd) return;
+    this.ultTimer = 0;
+    sfx('explosion');
+    sfx('boss');
+    this.cameras.main.flash(180, 255, 255, 255, false);
+    this.shake(300, 0.02);
+    this.showBanner(t('ultimateActivated'));
+
+    const hull = this.shipProfile.hull;
+    if (hull === 'DD') {
+      // 5 waves of radial torpedoes + speed burst
+      this.stats.speed *= 1.6;
+      for (let wave = 0; wave < 5; wave++) {
+        this.time.delayedCall(wave * 260, () => {
+          if (this.dead) return;
+          sfx('shoot_torpedo');
+          const count = 8;
+          for (let i = 0; i < count; i++) {
+            const angle = (i * Math.PI * 2) / count + wave * 0.2;
+            this.spawnBullet(angle, 'torpedo');
+          }
+        });
+      }
+      this.time.delayedCall(2200, () => {
+        this.stats.speed /= 1.6;
+      });
+    } else if (hull === 'CL') {
+      // 24 laser AP shells sweeping arc
+      const target = this.nearestEnemy(600) || { x: this.player.x + 200, y: this.player.y };
+      const baseAngle = Phaser.Math.Angle.Between(this.player.x, this.player.y - 40, target.x, target.y);
+      for (let i = 0; i < 24; i++) {
+        this.time.delayedCall(i * 45, () => {
+          if (this.dead) return;
+          sfx('shoot');
+          const offset = ((i % 8) - 3.5) * 0.12;
+          this.spawnBullet(baseAngle + offset, 'rapid');
+        });
+      }
+    } else if (hull === 'BB') {
+      // 3 apocalyptic orbital blasts across the screen
+      for (let i = 0; i < 3; i++) {
+        this.time.delayedCall(i * 320, () => {
+          if (this.dead) return;
+          const target = this.nearestEnemy(600);
+          const bx = target ? target.x : this.player.x + Phaser.Math.Between(-200, 200);
+          const by = target ? target.y : this.player.y + Phaser.Math.Between(-200, 200);
+          this.explodeAt(bx, by, 165, this.stats.damage * 3.5);
+        });
+      }
+    } else if (hull === 'CV') {
+      // Carpet bombing: 8 bombers across screen + 4s invulnerability
+      this.invulnUntil = this.time.now + 4000;
+      this.player.setTint(0xffd479);
+      for (let i = 0; i < 8; i++) {
+        this.time.delayedCall(i * 200, () => {
+          if (this.dead) return;
+          sfx('shoot_plane');
+          const angle = Math.random() * Math.PI * 2;
+          this.spawnBullet(angle, 'planes');
+        });
+      }
+      this.time.delayedCall(4000, () => {
+        this.player.clearTint();
+      });
+    }
   }
 
   // =========================================================================
