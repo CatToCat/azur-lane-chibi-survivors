@@ -9,6 +9,7 @@ import {
 } from '../game/save';
 import { t, type StringKey } from '../game/strings';
 import { getShipProfile, HULL_INFO, type ShipProfile } from '../game/ships';
+import { MODIFIER_INFO, SCRIPTED_EVENTS, type EliteModifier, type WaveEvent } from '../game/waves';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
@@ -58,8 +59,11 @@ export class GameScene extends Phaser.Scene {
   private playerShadow!: Phaser.GameObjects.Ellipse;
   private playerRing!: Phaser.GameObjects.Image;
   private bullets!: Group;
+  private sirenBullets!: Group;
   private enemies!: Group;
   private gems!: Group;
+  private triggeredEvents = new Set<number>();
+  private hitStopActive = false;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
@@ -97,6 +101,8 @@ export class GameScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.isPauseMenuOpen = false;
     this.toastContainer = undefined;
+    this.triggeredEvents = new Set<number>();
+    this.hitStopActive = false;
     this.fireTimer = 0;
     this.spawnTimer = 0;
     this.spawnInterval = 0.85;
@@ -245,6 +251,23 @@ export class GameScene extends Phaser.Scene {
     g.generateTexture('px_plane', 24, 22);
     g.clear();
 
+    // siren hostile projectile (glowing red-purple orb)
+    g.fillStyle(0xff1f6d, 0.35);
+    g.fillCircle(8, 8, 8);
+    g.fillStyle(0xffffff, 0.95);
+    g.fillCircle(8, 8, 4);
+    g.fillStyle(0xff0044, 1);
+    g.fillCircle(8, 8, 2);
+    g.generateTexture('px_siren_bullet', 16, 16);
+    g.clear();
+
+    // elite shield barrier
+    g.lineStyle(3, 0x4fd1ff, 0.95);
+    g.strokeCircle(28, 28, 25);
+    g.fillStyle(0x4fd1ff, 0.18);
+    g.fillCircle(28, 28, 25);
+    g.generateTexture('px_shield', 56, 56);
+    g.clear();
     // explosive splash blast ring
     g.lineStyle(4, 0xff8b3d, 0.9);
     g.strokeCircle(40, 40, 36);
@@ -341,6 +364,11 @@ export class GameScene extends Phaser.Scene {
       maxSize: 220,
       allowGravity: false,
     });
+    this.sirenBullets = this.physics.add.group({
+      classType: Phaser.Physics.Arcade.Image,
+      maxSize: 120,
+      allowGravity: false,
+    });
     this.enemies = this.physics.add.group({ allowGravity: false });
     this.gems = this.physics.add.group({ allowGravity: false });
 
@@ -367,6 +395,13 @@ export class GameScene extends Phaser.Scene {
 
     this.physics.add.overlap(this.player, this.enemies, (_p, eObj) => {
       this.onContact(eObj as Sprite);
+    });
+
+    this.physics.add.overlap(this.player, this.sirenBullets, (_p, bObj) => {
+      const b = bObj as Sprite;
+      if (!b.active) return;
+      b.disableBody(true, true);
+      this.onContactDamage(12);
     });
   }
 
@@ -529,6 +564,8 @@ export class GameScene extends Phaser.Scene {
     this.tickSpawner(dt);
     this.tickEnemies();
     this.tickBullets(dt);
+    this.tickSirenBullets(dt);
+    this.tickBossPatterns(dt);
     this.tickGems();
     this.tickRegen(dt);
     this.tickHud();
@@ -656,13 +693,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private tickSpawner(dt: number): void {
-    this.spawnInterval = Math.max(0.2, 0.78 - this.elapsed * 0.0055);
-
-    if (this.elapsed >= this.nextBossAt) {
-      this.spawnBoss();
-      this.nextBossAt += 45;
+    // Check scripted wave director events
+    for (const evt of SCRIPTED_EVENTS) {
+      if (this.elapsed >= evt.at && !this.triggeredEvents.has(evt.at)) {
+        this.triggeredEvents.add(evt.at);
+        this.handleWaveEvent(evt);
+      }
     }
 
+    // Periodic boss fallback after 4 minutes
+    if (this.elapsed >= this.nextBossAt && this.elapsed > 240) {
+      this.spawnBoss();
+      this.nextBossAt += 60;
+    }
+
+    this.spawnInterval = Math.max(0.22, 0.78 - this.elapsed * 0.0045);
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
     this.spawnTimer = this.spawnInterval;
@@ -672,12 +717,80 @@ export class GameScene extends Phaser.Scene {
     const t = this.elapsed;
     const rnd = Math.random();
     let key: ArchKey = 'normal';
-    if (t < 22) key = rnd < 0.85 ? 'small' : 'normal';
-    else if (t < 70) key = rnd < 0.5 ? 'small' : rnd < 0.88 ? 'normal' : 'tank';
-    else key = rnd < 0.38 ? 'small' : rnd < 0.78 ? 'normal' : 'tank';
+    if (t < 25) key = rnd < 0.8 ? 'small' : 'normal';
+    else if (t < 80) key = rnd < 0.45 ? 'small' : rnd < 0.85 ? 'normal' : 'tank';
+    else key = rnd < 0.3 ? 'small' : rnd < 0.7 ? 'normal' : 'tank';
 
-    const batch = t > 75 && Math.random() < 0.35 ? 2 : 1;
+    const batch = t > 60 && Math.random() < 0.35 ? 2 : 1;
     for (let i = 0; i < batch; i++) this.spawnEnemy(key);
+  }
+
+  private handleWaveEvent(evt: WaveEvent): void {
+    if (evt.type === 'boss') {
+      this.showBanner(t('bossWarning'));
+      this.spawnBoss(evt.modifier);
+    } else if (evt.type === 'swarm') {
+      this.showBanner(t('swarmWarning'));
+      sfx('boss');
+      const count = evt.count || 24;
+      for (let i = 0; i < count; i++) {
+        this.time.delayedCall(i * 120, () => {
+          if (!this.dead && !this.paused) this.spawnEnemy('small');
+        });
+      }
+    } else if (evt.type === 'elite') {
+      const mod = evt.modifier || 'swift';
+      const info = MODIFIER_INFO[mod];
+      this.showBanner(t('eliteWarning', { name: info.name }));
+      this.spawnElite(mod);
+    } else if (evt.type === 'pincer') {
+      this.showBanner(evt.label || 'PINCER ATTACK');
+      const count = evt.count || 24;
+      for (let i = 0; i < count; i++) {
+        this.time.delayedCall(i * 140, () => {
+          if (!this.dead && !this.paused) this.spawnEnemy(i % 2 === 0 ? 'normal' : 'tank');
+        });
+      }
+    }
+  }
+
+  private spawnElite(mod: EliteModifier): void {
+    const p = this.spawnPoint();
+    const pool = CHIBIS.filter((c) => c.id !== this.starter.id);
+    const c = pool[Math.floor(Math.random() * pool.length)];
+
+    const e = this.enemies.create(p.x, p.y, c.id) as Sprite;
+    if (!e) return;
+
+    e.setOrigin(0.5, 1).setDepth(11);
+    e.setScale(96 / e.height);
+    this.feetBody(e, 26, 16);
+
+    const baseHp = 90 * (1 + this.elapsed / 60);
+    const info = MODIFIER_INFO[mod];
+
+    e.setData('hp', baseHp);
+    e.setData('maxHp', baseHp);
+    e.setData('speed', (mod === 'swift' ? 140 : 85) * (1 + this.elapsed / 450));
+    e.setData('dmg', 12);
+    e.setData('xp', 5);
+    e.setData('flashUntil', 0);
+    e.setData('isElite', true);
+    e.setData('modifier', mod);
+
+    if (mod === 'shielded') {
+      e.setData('shieldHp', baseHp * 0.6);
+      const shield = this.add.image(p.x, p.y - 44, 'px_shield').setDepth(12).setAlpha(0.85);
+      e.setData('shieldImg', shield);
+    }
+
+    const ring = this.add
+      .image(p.x, p.y - 2, 'px_ring')
+      .setDepth(9)
+      .setAlpha(0.9)
+      .setScale(1.4)
+      .setTint(info.color);
+    e.setData('ring', ring);
   }
 
   private spawnPoint(): Phaser.Math.Vector2 {
@@ -717,37 +830,110 @@ export class GameScene extends Phaser.Scene {
     body(e).setVelocity(0, 0);
   }
 
-  private spawnBoss(): void {
+  private spawnBoss(mod?: EliteModifier): void {
     sfx('boss');
     const pool = CHIBIS.filter((c) => c.id !== this.starter.id);
     const c = pool[Math.floor(Math.random() * pool.length)];
     const p = this.spawnPoint();
 
     const boss = this.enemies.create(p.x, p.y, c.id) as Sprite;
-    boss.setOrigin(0.5, 1).setDepth(12);
+    boss.setOrigin(0.5, 1).setDepth(15);
     boss.setScale(176 / boss.height);
     this.feetBody(boss, 46, 20);
 
-    const hp = 260 * (1 + this.elapsed / 60);
+    const hp = 360 + this.elapsed * 7.5;
     boss.setData('hp', hp);
     boss.setData('maxHp', hp);
     boss.setData('speed', 52);
     boss.setData('dmg', 22);
-    boss.setData('xp', 14);
-    boss.setData('flashUntil', 0);
+    boss.setData('xp', 25);
     boss.setData('boss', true);
+    boss.setData('flashUntil', 0);
+    boss.setData('enraged', false);
+    boss.setData('nextBarrage', this.time.now + 3800);
+    if (mod) boss.setData('modifier', mod);
 
-    const aura = this.add.image(p.x, p.y - 60, 'px_aura').setDepth(11).setScale(1.3);
-    aura.setData('owner', boss);
+    const ring = this.add
+      .image(p.x, p.y - 2, 'px_ring')
+      .setDepth(9)
+      .setAlpha(0.95)
+      .setScale(2.7)
+      .setTint(0xff2244);
+    boss.setData('ring', ring);
+
+    const aura = this.add.image(p.x, p.y - 88, 'px_aura').setDepth(11);
+    boss.setData('aura', aura);
+
     this.tweens.add({
       targets: aura,
-      scale: 1.55,
-      alpha: 0.6,
-      duration: 700,
+      scale: 1.35,
+      alpha: 0.8,
+      duration: 650,
       yoyo: true,
       repeat: -1,
     });
-    boss.setData('aura', aura);
+  }
+
+  private tickBossPatterns(_dt: number): void {
+    const now = this.time.now;
+    for (const obj of this.enemies.getChildren()) {
+      const e = obj as Sprite;
+      if (!e.active || !e.getData('boss')) continue;
+
+      const hp = e.getData('hp') as number;
+      const maxHp = e.getData('maxHp') as number;
+      const enraged = !!e.getData('enraged');
+
+      // Phase 2: Enrage at 50% HP
+      if (hp <= maxHp * 0.5 && !enraged) {
+        e.setData('enraged', true);
+        e.setData('speed', (e.getData('speed') as number) * 1.35);
+        this.shake(200, 0.015);
+        sfx('boss');
+        this.showBanner(t('enrageWarning'));
+        this.cameras.main.flash(180, 220, 30, 50, false);
+      }
+
+      // Telegraphed Siren bullet barrage
+      const nextBarrage = (e.getData('nextBarrage') as number) || 0;
+      if (now >= nextBarrage) {
+        const cd = enraged ? 3200 : 4800;
+        e.setData('nextBarrage', now + cd);
+        this.fireBossBarrage(e, enraged ? 12 : 8);
+      }
+    }
+  }
+
+  private fireBossBarrage(boss: Sprite, count: number): void {
+    sfx('shoot_shell');
+    const startAngle = Phaser.Math.Angle.Between(boss.x, boss.y - 60, this.player.x, this.player.y - 40);
+    const step = (Math.PI * 2) / count;
+
+    for (let i = 0; i < count; i++) {
+      const a = startAngle + i * step;
+      const b = this.sirenBullets.get(boss.x, boss.y - 60, 'px_siren_bullet') as Sprite | null;
+      if (!b) continue;
+      b.setTexture('px_siren_bullet');
+      b.enableBody(true, boss.x, boss.y - 60, true, true);
+      b.setDepth(24).setScale(1.2);
+      const bBody = b.body as Phaser.Physics.Arcade.Body;
+      bBody.setAllowGravity(false);
+      bBody.setVelocity(Math.cos(a) * 230, Math.sin(a) * 230);
+      b.setData('ttl', 3.2);
+    }
+  }
+
+  private tickSirenBullets(dt: number): void {
+    for (const obj of this.sirenBullets.getChildren()) {
+      const b = obj as Sprite;
+      if (!b.active) continue;
+      const ttl = (b.getData('ttl') as number) - dt;
+      if (ttl <= 0) {
+        b.disableBody(true, true);
+      } else {
+        b.setData('ttl', ttl);
+      }
+    }
   }
 
   private tickEnemies(): void {
@@ -901,24 +1087,60 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private damageEnemy(e: Sprite, dmg: number): void {
+  private damageEnemy(e: Sprite, rawDmg: number): void {
+    // Shielded elite reduces incoming damage by 50% until barrier breaks
+    let dmg = rawDmg;
+    const shieldHp = e.getData('shieldHp') as number | undefined;
+    if (shieldHp !== undefined && shieldHp > 0) {
+      const remaining = shieldHp - rawDmg;
+      dmg = rawDmg * 0.5;
+      if (remaining <= 0) {
+        e.setData('shieldHp', 0);
+        const shieldImg = e.getData('shieldImg') as Phaser.GameObjects.Image | undefined;
+        shieldImg?.destroy();
+        sfx('explosion');
+        this.sparks.emitParticleAt(e.x, e.y - 30, 20);
+      } else {
+        e.setData('shieldHp', remaining);
+      }
+    }
+
     const hp = (e.getData('hp') as number) - dmg;
     e.setData('hp', hp);
     e.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     e.setData('flashUntil', this.time.now + 70);
 
+    // Spawn floating damage numbers
+    const isCrit = rawDmg > this.stats.damage * 1.5;
+    this.spawnDamageNumber(e.x, e.y - 36, Math.round(dmg), isCrit);
+
     if (hp > 0) return;
 
     const xp = (e.getData('xp') as number) ?? 1;
     const boss = !!e.getData('boss');
+    const mod = e.getData('modifier') as EliteModifier | undefined;
+
     const aura = e.getData('aura') as Phaser.GameObjects.Image | undefined;
     aura?.destroy();
     const ring = e.getData('ring') as Phaser.GameObjects.Image | undefined;
     ring?.destroy();
+    const shieldImg = e.getData('shieldImg') as Phaser.GameObjects.Image | undefined;
+    shieldImg?.destroy();
 
     this.kills += 1;
     this.sparks.emitParticleAt(e.x, e.y - 20, boss ? 40 : 8);
     sfx('kill');
+
+    // Modifier death triggers
+    if (mod === 'splitting') {
+      for (let i = 0; i < 3; i++) {
+        const ox = e.x + (i - 1) * 22;
+        const oy = e.y + Phaser.Math.Between(-15, 15);
+        this.spawnEnemyAt('small', ox, oy);
+      }
+    } else if (mod === 'explosive') {
+      this.explodeAt(e.x, e.y, 110, 35);
+    }
 
     for (let i = 0; i < xp; i++) {
       const gx = e.x + Phaser.Math.Between(-14, 14);
@@ -934,12 +1156,104 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (boss) {
-      this.shake(180, 0.012);
+      this.shake(260, 0.02);
       this.showBanner(t('bossDown'));
+      sfx('explosion');
       sfx('boss');
+
+      // 60ms hit-stop micro-freeze for impact feel
+      if (!this.hitStopActive) {
+        this.hitStopActive = true;
+        this.physics.pause();
+        this.cameras.main.flash(90, 255, 255, 255, false);
+        this.time.delayedCall(70, () => {
+          if (!this.paused && !this.dead) this.physics.resume();
+          this.hitStopActive = false;
+        });
+      }
     }
 
     e.disableBody(true, true);
+  }
+
+  /** Spawn floating rising damage indicator */
+  private spawnDamageNumber(x: number, y: number, amount: number, isCrit: boolean): void {
+    const rx = x + Phaser.Math.Between(-12, 12);
+    const ry = y + Phaser.Math.Between(-8, 8);
+
+    const txt = this.add
+      .text(rx, ry, isCrit ? `${amount}!` : `${amount}`, {
+        fontFamily: FONT,
+        fontSize: isCrit ? '15px' : '11px',
+        fontStyle: isCrit ? 'bold' : 'normal',
+        color: isCrit ? C.gold : '#eaf7ff',
+      })
+      .setOrigin(0.5)
+      .setDepth(35)
+      .setShadow(0, 0, isCrit ? '#ff9a3c' : '#000000', 8, false, true);
+
+    this.tweens.add({
+      targets: txt,
+      y: ry - (isCrit ? 36 : 24),
+      alpha: 0,
+      duration: isCrit ? 650 : 450,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy(),
+    });
+  }
+
+  private spawnEnemyAt(key: ArchKey, x: number, y: number): void {
+    const a = ARCHETYPES[key];
+    const pool = CHIBIS.filter((c) => c.id !== this.starter.id);
+    const c = pool[Math.floor(Math.random() * pool.length)];
+
+    const e = this.enemies.create(x, y, c.id) as Sprite;
+    if (!e) return;
+    e.setOrigin(0.5, 1).setDepth(10);
+    e.setScale(a.h / e.height);
+    this.feetBody(e, 20, 12);
+
+    const hpScale = 1 + this.elapsed / 55;
+    e.setData('hp', a.hp * hpScale);
+    e.setData('maxHp', a.hp * hpScale);
+    e.setData('speed', a.speed * (1 + this.elapsed / 400));
+    e.setData('dmg', a.dmg);
+    e.setData('xp', a.xp);
+    e.setData('flashUntil', 0);
+    const ring = this.add
+      .image(x, y - 2, 'px_ring')
+      .setDepth(9)
+      .setAlpha(0.5)
+      .setScale(a.h / 70);
+    e.setData('ring', ring);
+    body(e).setVelocity(0, 0);
+  }
+
+  private onContact(e: Sprite): void {
+    this.onContactDamage(e.getData('dmg') as number);
+  }
+
+  private onContactDamage(dmg: number): void {
+    if (this.time.now < this.invulnUntil || this.dead) return;
+    this.hp -= dmg;
+    this.invulnUntil = this.time.now + 850;
+    this.shake(120, 0.008);
+    this.cameras.main.flash(90, 120, 10, 20, false);
+    sfx('hurt');
+
+    this.tweens.add({
+      targets: this.player,
+      alpha: 0.35,
+      duration: 90,
+      yoyo: true,
+      repeat: 3,
+      onComplete: () => this.player.setAlpha(1),
+    });
+
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.gameOver();
+    }
   }
 
   private collectGem(g: Sprite): void {
@@ -958,29 +1272,7 @@ export class GameScene extends Phaser.Scene {
 
   private pendingLevelUps = 0;
 
-  private onContact(e: Sprite): void {
-    if (this.time.now < this.invulnUntil || this.dead) return;
-    const dmg = e.getData('dmg') as number;
-    this.hp -= dmg;
-    this.invulnUntil = this.time.now + 850;
-    sfx('hurt');
 
-    this.shake(120, 0.008);
-    this.cameras.main.flash(90, 120, 10, 20, false);
-    this.tweens.add({
-      targets: this.player,
-      alpha: 0.35,
-      duration: 90,
-      yoyo: true,
-      repeat: 3,
-      onComplete: () => this.player.setAlpha(1),
-    });
-
-    if (this.hp <= 0) {
-      this.hp = 0;
-      this.gameOver();
-    }
-  }
 
 
   // =========================================================================
