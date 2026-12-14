@@ -6,6 +6,19 @@ export interface Chibi {
   h: number;
 }
 
+/** Player stats that upgrades modify. Kept plain so it can be saved verbatim. */
+export interface Stats {
+  damage: number;
+  rate: number; // ms between volleys
+  shots: number;
+  speed: number;
+  maxHp: number;
+  magnet: number;
+  pierce: number;
+  crit: number;
+  regen: number;
+}
+
 export const FONT = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
 
 /** Palette shared by both scenes (Azur Lane-ish deep blue + cyan accents). */

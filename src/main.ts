@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
-import { StartScene } from './scenes/StartScene';
+import { getSave } from './game/save';
+import { initLocale } from './game/strings';
 import { GameScene } from './scenes/GameScene';
+import { SettingsScene } from './scenes/SettingsScene';
+import { StartScene } from './scenes/StartScene';
+
+initLocale(getSave().settings.locale);
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -16,7 +21,7 @@ const config: Phaser.Types.Core.GameConfig = {
     default: 'arcade',
     arcade: { debug: false },
   },
-  scene: [StartScene, GameScene],
+  scene: [SettingsScene, StartScene, GameScene],
 };
 
 const game = new Phaser.Game(config);

@@ -1,7 +1,13 @@
 import Phaser from 'phaser';
 import manifest from '../data/chibis.json';
+import {
+  formatTime,
+  getSave,
+  recordRun,
+  saveSnapshot,
+} from '../game/save';
 import { t, type StringKey } from '../game/strings';
-import { C, FONT, type Chibi } from '../game/types';
+import { C, FONT, type Chibi, type Stats } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
 const WORLD_W = 2600;
@@ -11,21 +17,11 @@ const MAX_ENEMIES = 130;
 type Sprite = Phaser.Physics.Arcade.Sprite;
 type Group = Phaser.Physics.Arcade.Group;
 
-interface Stats {
-  damage: number;
-  rate: number; // ms between volleys
-  shots: number;
-  speed: number;
-  maxHp: number;
-  magnet: number;
-  pierce: number;
-  crit: number;
-  regen: number;
-}
-
 interface UpgradeDef {
   id: string;
   max: number;
+  /** repeatable cards have no cap and show a plain stack counter */
+  repeatable?: boolean;
   apply: () => void;
 }
 
@@ -78,30 +74,30 @@ export class GameScene extends Phaser.Scene {
   private fireTimer = 0;
   private spawnTimer = 0;
   private spawnInterval = 0.85;
+  private snapTimer = 0;
+  private bestBefore = 0;
 
   constructor() {
     super('Game');
   }
 
-  init(data: { starterId?: string }): void {
-    this.starter = CHIBIS.find((c) => c.id === data.starterId) ?? CHIBIS[0];
-    this.hp = 100;
-    this.level = 1;
-    this.xp = 0;
-    this.xpNeed = 6;
-    this.kills = 0;
-    this.elapsed = 0;
+  init(data: { starterId?: string; resume?: boolean }): void {
+    const snapshot = data.resume ? getSave().run : null;
+
+    this.starter =
+      CHIBIS.find((c) => c.id === (snapshot?.starterId ?? data.starterId)) ?? CHIBIS[0];
     this.paused = false;
     this.dead = false;
-    this.nextBossAt = 45;
     this.invulnUntil = 0;
-    this.taken = new Map();
     this.fireTimer = 0;
     this.spawnTimer = 0;
     this.spawnInterval = 0.85;
+    this.snapTimer = 0;
     this.lastHud = { hp: -1, level: -1, kills: -1 };
     this.overlay = undefined;
     this.pendingOptions = [];
+    this.pendingLevelUps = 0;
+
     this.stats = {
       damage: 12,
       rate: 580,
@@ -113,6 +109,27 @@ export class GameScene extends Phaser.Scene {
       crit: 0.05,
       regen: 0,
     };
+
+    this.hp = 100;
+    this.level = 1;
+    this.xp = 0;
+    this.xpNeed = 6;
+    this.kills = 0;
+    this.elapsed = 0;
+    this.nextBossAt = 45;
+    this.taken = new Map();
+
+    if (snapshot) {
+      this.stats = { ...snapshot.stats };
+      this.hp = Math.min(snapshot.hp, snapshot.stats.maxHp);
+      this.level = snapshot.level;
+      this.xp = snapshot.xp;
+      this.xpNeed = snapshot.xpNeed;
+      this.kills = snapshot.kills;
+      this.elapsed = snapshot.elapsed;
+      this.nextBossAt = Math.floor(snapshot.elapsed / 45) * 45 + 45;
+      this.taken = new Map(Object.entries(snapshot.taken));
+    }
   }
 
   create(): void {
@@ -128,6 +145,10 @@ export class GameScene extends Phaser.Scene {
     ) as Record<string, Phaser.Input.Keyboard.Key>;
 
     this.cameras.main.fadeIn(300, 5, 8, 15);
+
+    // Persist immediately so "Continue" is available even if the tab is closed
+    // before the first autosave tick.
+    this.writeSnapshot();
   }
 
   // =========================================================================
@@ -353,6 +374,12 @@ export class GameScene extends Phaser.Scene {
     this.tickGems();
     this.tickRegen(dt);
     this.tickHud();
+
+    this.snapTimer += dt;
+    if (this.snapTimer >= 5) {
+      this.snapTimer = 0;
+      this.writeSnapshot();
+    }
   }
 
   private movePlayer(): void {
@@ -663,7 +690,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (boss) {
-      this.cameras.main.shake(180, 0.012);
+      this.shake(180, 0.012);
       this.showBanner(t('bossDown'));
     }
 
@@ -691,7 +718,7 @@ export class GameScene extends Phaser.Scene {
     this.hp -= dmg;
     this.invulnUntil = this.time.now + 850;
 
-    this.cameras.main.shake(120, 0.008);
+    this.shake(120, 0.008);
     this.cameras.main.flash(90, 120, 10, 20, false);
     this.tweens.add({
       targets: this.player,
@@ -783,11 +810,54 @@ export class GameScene extends Phaser.Scene {
     ].filter((u) => pick(u.id) < u.max);
   }
 
+  /** Repeatable cards that never run out, used once the normal pool is maxed. */
+  private fallbackPool(): UpgradeDef[] {
+    return [
+      {
+        id: 'repair',
+        max: 0,
+        repeatable: true,
+        apply: () => {
+          this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.maxHp * 0.4);
+        },
+      },
+      {
+        id: 'overload',
+        max: 0,
+        repeatable: true,
+        apply: () => {
+          this.stats.damage *= 1.1;
+        },
+      },
+      {
+        id: 'overdrive',
+        max: 0,
+        repeatable: true,
+        apply: () => {
+          this.stats.speed *= 1.06;
+        },
+      },
+    ];
+  }
+
+  /** Always yields three cards, even when every capped upgrade is maxed out. */
+  private rollOptions(): UpgradeDef[] {
+    const options = Phaser.Utils.Array.Shuffle(this.upgradePool()).slice(0, 3);
+    if (options.length < 3) {
+      for (const fallback of this.fallbackPool()) {
+        if (options.length >= 3) break;
+        options.push(fallback);
+      }
+    }
+    return options;
+  }
+
   private openUpgrade(): void {
     this.paused = true;
     this.physics.pause();
+    this.writeSnapshot();
 
-    const options = Phaser.Utils.Array.Shuffle(this.upgradePool()).slice(0, 3);
+    const options = this.rollOptions();
     const { width, height } = this.scale;
 
     const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(2000);
@@ -846,7 +916,13 @@ export class GameScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       const stack = this.add
-        .text(0, 58, t('taken', { taken: this.taken.get(u.id) ?? 0, max: u.max }), {
+        .text(
+          0,
+          58,
+          u.repeatable
+            ? t('picked', { taken: this.taken.get(u.id) ?? 0 })
+            : t('taken', { taken: this.taken.get(u.id) ?? 0, max: u.max }),
+          {
           fontFamily: FONT,
           fontSize: '11px',
           color: C.dim,
@@ -910,9 +986,19 @@ export class GameScene extends Phaser.Scene {
   // =========================================================================
 
   private gameOver(): void {
+    if (this.dead) return;
     this.dead = true;
     this.physics.pause();
     this.cameras.main.flash(260, 120, 10, 20);
+
+    const result = recordRun({
+      shipId: this.starter.id,
+      time: this.elapsed,
+      kills: this.kills,
+      level: this.level,
+      isBestTime: false,
+    });
+    this.bestBefore = result.isBestTime ? result.time : this.bestBefore;
 
     const { width, height } = this.scale;
     const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(3000);
@@ -930,19 +1016,33 @@ export class GameScene extends Phaser.Scene {
         .setOrigin(0.5)
     );
 
-    const mm = Math.floor(this.elapsed / 60).toString().padStart(2, '0');
-    const ss = Math.floor(this.elapsed % 60).toString().padStart(2, '0');
-
     overlay.add(
       this.add
         .text(
           width / 2,
           height / 2 - 24,
-          t('runStats', { time: `${mm}:${ss}`, kills: this.kills, level: this.level }),
+          t('runStats', {
+            time: formatTime(this.elapsed),
+            kills: this.kills,
+            level: this.level,
+          }),
           { fontFamily: FONT, fontSize: '17px', color: '#cfe8ff' }
         )
         .setOrigin(0.5)
     );
+
+    if (result.isBestTime) {
+      overlay.add(
+        this.add
+          .text(width / 2, height / 2 - 54, t('newRecord'), {
+            fontFamily: FONT,
+            fontSize: '15px',
+            fontStyle: 'bold',
+            color: C.gold,
+          })
+          .setOrigin(0.5)
+      );
+    }
 
     const btn = this.add
       .rectangle(width / 2, height / 2 + 60, 220, 52, C.panelHi)
@@ -970,6 +1070,28 @@ export class GameScene extends Phaser.Scene {
     back.on('pointerdown', () => this.scene.start('Start'));
 
     overlay.add([btn, btnText, back]);
+  }
+
+  /** Screen shake, respecting the user's setting. */
+  private shake(duration: number, intensity: number): void {
+    if (getSave().settings.shake) this.cameras.main.shake(duration, intensity);
+  }
+
+  /** Persist the current run so the roster screen can offer "Continue". */
+  private writeSnapshot(): void {
+    if (this.dead) return;
+    saveSnapshot({
+      starterId: this.starter.id,
+      savedAt: Date.now(),
+      elapsed: this.elapsed,
+      kills: this.kills,
+      level: this.level,
+      xp: this.xp,
+      xpNeed: this.xpNeed,
+      hp: this.hp,
+      stats: { ...this.stats },
+      taken: Object.fromEntries(this.taken),
+    });
   }
 
   private showBanner(text: string): void {

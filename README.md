@@ -27,6 +27,8 @@ npm run dev           # http://localhost:5173
 Requirements: Node 18+ and Python 3.9+ with Pillow (`pip install pillow`) for
 the asset script.
 
+The game boots into a settings screen; pick a language there and press **Start**.
+
 ## Controls
 
 | Input | Action |
@@ -34,8 +36,25 @@ the asset script.
 | `WASD` / arrow keys | Move |
 | Mouse click on a card, or `1` `2` `3` | Pick an upgrade |
 | `R` | Restart after death |
+| `Enter` | Leave the settings screen |
 
-The game defaults to English; append `?lang=zh` for Chinese copy.
+Language can be set to **Auto / English / 中文** in settings; `?lang=zh` still
+forces Chinese for a single session.
+
+## Save data
+
+Everything persists in `localStorage` under `azl-chibi-survivors/v1`:
+
+- **Settings** — language and screen-shake preference.
+- **Records** — runs, best survival time, best kill count, lifetime totals, and
+  a 12-entry history of recent sorties. The best record per ship is shown under
+  the roster name.
+- **Resumable run** — the active sortie is snapshotted every 5 seconds and on
+  every level-up. If you close the tab mid-run, the roster screen offers
+  `Continue` and restores time, level, XP, HP, upgrades and stats.
+- **Reset save** clears all of the above (settings included).
+
+Nothing leaves the browser; there is no account and no backend.
 
 ## How it plays
 
@@ -43,21 +62,26 @@ The game defaults to English; append `?lang=zh` for Chinese copy.
 2. Your ship fires automatically at the nearest enemy — position is your only
    weapon.
 3. Enemies drop XP gems; collect them to level up.
-4. Every level-up pauses the action and offers three upgrades.
+4. Every level-up pauses the action and offers three upgrades. When every capped
+   upgrade is maxed, repeatable fallbacks (repair, damage, speed) keep the panel
+   from running dry.
 5. A flagship (oversized chibi with a red aura) spawns every 45 seconds.
-6. Survive as long as you can; the death screen reports time, kills and level.
+6. Survive as long as you can; the death screen reports time, kills and level,
+   and flags a new personal best.
 
 ## Project layout
 
 ```
-tools/fetch_chibis.py     asset pipeline: wiki API -> download -> trim -> manifest
-public/chibi/             generated sprites (git-ignored)
-src/data/chibis.json      committed manifest of ship ids, names, dimensions
-src/game/strings.ts       all player-facing copy (en + zh)
-src/game/types.ts         palette, shared types
-src/scenes/StartScene.ts  roster grid and ship selection
-src/scenes/GameScene.ts   combat loop, waves, upgrades, boss, HUD, death screen
-docs/ROADMAP.md           phased plan: ship classes, content, Spine assets, shipping
+tools/fetch_chibis.py       asset pipeline: wiki API -> download -> trim -> manifest
+public/chibi/               generated sprites (git-ignored)
+src/data/chibis.json        committed manifest of ship ids, names, dimensions
+src/game/strings.ts         all player-facing copy (en + zh)
+src/game/save.ts            localStorage save: settings, records, run snapshot
+src/game/types.ts           palette, shared types
+src/scenes/SettingsScene.ts language / shake / progress, entry point
+src/scenes/StartScene.ts    roster grid, per-ship records, continue button
+src/scenes/GameScene.ts     combat loop, waves, upgrades, boss, HUD, death screen
+docs/ROADMAP.md             phased plan: ship classes, content, Spine assets, shipping
 ```
 
 ## Asset pipeline

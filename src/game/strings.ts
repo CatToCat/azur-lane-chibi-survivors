@@ -11,6 +11,22 @@ const EN = {
   subtitle: 'AZUR LANE · CHIBI SURVIVORS',
   rosterLabel: 'Choose your ship',
   rosterHint: 'Click a ship to sortie · WASD / Arrows to move · auto-fire',
+  settings: 'Settings',
+  settingsTitle: 'SETTINGS',
+  language: 'Language',
+  localeAuto: 'Auto',
+  shake: 'Screen shake',
+  on: 'On',
+  off: 'Off',
+  progress: 'Progress',
+  progressValue: '{runs} sorties · best {best} · {kills} kills',
+  resetSave: 'Reset save',
+  resetConfirm: 'Click again to confirm',
+  resetDone: 'Save cleared',
+  start: 'Start',
+  continueRun: 'Continue  {time}  ·  Lv.{level}',
+  bestForShip: 'Best {time} · {kills} kills',
+  newRecord: 'NEW RECORD',
   assetMissingTitle: 'Sprites not found',
   assetMissingBody:
     'Run `npm run fetch:chibi` once to download the chibi sprites from the community wiki, then reload.',
@@ -23,6 +39,7 @@ const EN = {
   chooseUpgrade: 'Choose one upgrade',
   taken: 'Picked {taken} / {max}',
   pickHint: 'Click a card or press 1 2 3',
+  picked: 'Picked {taken}',
   defeat: 'SORTIE FAILED',
   runStats: 'Survived {time}    Kills {kills}    Lv.{level}',
   retry: 'Sortie again  (R)',
@@ -46,6 +63,12 @@ const EN = {
   'upg.crit.desc': 'Crit chance +10% (double damage)',
   'upg.regen.name': 'Damage Control',
   'upg.regen.desc': 'Regenerate 0.8 HP per second',
+  'upg.repair.name': 'Emergency Repair',
+  'upg.repair.desc': 'Restore 40% of max HP',
+  'upg.overload.name': 'Overload',
+  'upg.overload.desc': 'Damage +10% (no cap)',
+  'upg.overdrive.name': 'Overdrive',
+  'upg.overdrive.desc': 'Move speed +6% (no cap)',
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -55,6 +78,22 @@ const ZH: Record<StringKey, string> = {
   subtitle: 'AZUR LANE · CHIBI SURVIVORS',
   rosterLabel: '选择你的舰娘',
   rosterHint: '点击舰娘出击 · WASD / 方向键 移动 · 自动开火',
+  settings: '设置',
+  settingsTitle: '设 置',
+  language: '语言',
+  localeAuto: '跟随系统',
+  shake: '屏幕震动',
+  on: '开',
+  off: '关',
+  progress: '出击记录',
+  progressValue: '出击 {runs} 次 · 最佳 {best} · 击破 {kills}',
+  resetSave: '清除存档',
+  resetConfirm: '再点一次确认',
+  resetDone: '存档已清除',
+  start: '出击',
+  continueRun: '继续作战  {time}  ·  Lv.{level}',
+  bestForShip: '最佳 {time} · 击破 {kills}',
+  newRecord: '新纪录',
   assetMissingTitle: '未找到小人素材',
   assetMissingBody: '先运行一次 `npm run fetch:chibi` 从社区 Wiki 下载小人图，然后刷新页面。',
 
@@ -66,6 +105,7 @@ const ZH: Record<StringKey, string> = {
   chooseUpgrade: '选择一项强化',
   taken: '已选 {taken} / {max}',
   pickHint: '点击卡片 / 按 1 2 3 继续战斗',
+  picked: '已选 {taken}',
   defeat: '作战失败',
   runStats: '存活 {time}    击破 {kills}    等级 {level}',
   retry: '再来一局  (R)',
@@ -89,22 +129,30 @@ const ZH: Record<StringKey, string> = {
   'upg.crit.desc': '暴击率 +10%（暴击双倍伤害）',
   'upg.regen.name': '应急维修',
   'upg.regen.desc': '每秒回复 0.8 生命',
+  'upg.repair.name': '紧急修理',
+  'upg.repair.desc': '回复 40% 最大生命',
+  'upg.overload.name': '超载火力',
+  'upg.overload.desc': '伤害 +10%（无上限）',
+  'upg.overdrive.name': '超载推进',
+  'upg.overdrive.desc': '移动速度 +6%（无上限）',
 };
 
 export type Locale = 'en' | 'zh';
+export type LocalePref = 'auto' | 'en' | 'zh';
 
 const DICT: Record<Locale, Record<StringKey, string>> = { en: EN, zh: ZH };
 
-function detectLocale(): Locale {
+export function resolveLocale(pref: LocalePref): Locale {
+  if (pref === 'en' || pref === 'zh') return pref;
   const forced = new URLSearchParams(window.location.search).get('lang');
   if (forced === 'zh' || forced === 'en') return forced;
   return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
 }
 
-let current: Locale = detectLocale();
+let current: Locale = resolveLocale('auto');
 
-export function setLocale(locale: Locale): void {
-  current = locale;
+export function initLocale(pref: LocalePref): void {
+  current = resolveLocale(pref);
 }
 
 export function getLocale(): Locale {

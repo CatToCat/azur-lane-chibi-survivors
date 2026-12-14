@@ -39,15 +39,20 @@ payload, worse for agent-driven iteration).
 
 - 32 playable chibis, roster grid on the title screen.
 - Auto-target shooting, 3 enemy archetypes, elite boss every 45 s.
-- 9 upgrade cards, three-choice level-ups with chained level handling.
-- XP gems with magnet pickup, HP/XP/timer/kill HUD, hit flash, camera shake,
-  death screen with stats and restart.
+- 9 upgrade cards, three-choice level-ups with chained level handling, plus
+  uncapped fallback cards so the panel never runs out.
+- HP/XP/timer/kill HUD, hit flash, camera shake, death screen with stats,
+  personal-best flag and restart.
+- Settings screen (language, screen shake, progress, reset save) shown before
+  ship selection.
+- Save system in `localStorage`: settings, lifetime/per-ship records, run
+  history, and a resumable mid-run snapshot (`Continue`).
 - Asset pipeline: `tools/fetch_chibis.py` reads the community wiki MediaWiki API,
   downloads `<Ship>Chibi.png`, trims transparent padding, writes
   `src/data/chibis.json`.
 
-Known gaps: every ship plays identically, one arena, no audio, no meta
-progression, keyboard only, assets are fetched rather than shipped.
+Known gaps: every ship plays identically, one arena, no audio, keyboard only,
+assets are fetched rather than shipped.
 
 ---
 
@@ -100,7 +105,9 @@ different, and the HUD reports the weapon type.
 - [ ] Boss patterns: telegraphed barrage, summon adds, phase change at 50% HP.
 - [ ] Upgrade pool expansion: weapon-specific cards, evolution combos
       (maxed weapon + passive → evolved form).
-- [ ] Meta progression: `localStorage` unlocks, best-run records, ship mastery.
+- [x] Meta progression: `localStorage` settings, records, run history and a
+      resumable run snapshot.
+- [ ] Unlock track: new starters and cards earned from lifetime progress.
 
 Definition of done: a full 12-minute run has at least three difficulty spikes
 and two meaningful build decisions.
@@ -134,10 +141,12 @@ Do not commit extracted `.skel`/`.atlas` files.
       generated ambient loop — no copyrighted audio.
 - [ ] Touch controls: virtual stick + auto-aim only (the genre already works
       with one stick).
-- [ ] Pause menu, settings (screen shake, damage numbers, language), remappable
-      keys.
+- [x] Settings screen: language (auto / en / zh), screen shake, records, reset.
+- [ ] Pause menu (Esc) reusing the settings panel, damage-number toggle,
+      remappable keys.
 - [ ] Damage numbers and hit-stop on boss kills.
 - [ ] i18n completion; all UI strings through `src/game/strings.ts`.
+      (Copy is already centralised; remaining work is new content.)
 - [ ] Accessibility: colour-blind-safe hostile marker, reduced motion option.
 
 ### Phase 5 — Ship it
@@ -192,6 +201,7 @@ Do not commit extracted `.skel`/`.atlas` files.
 | Version | Scope | Status |
 | --- | --- | --- |
 | v0.1 | Playable prototype, 32 chibis, one arena | shipped |
+| v0.1.1 | Settings screen, bilingual UI, save/continue | shipped |
 | v0.2 | Ship classes, differentiated weapons | planned |
 | v0.3 | Wave director, elites, boss patterns | planned |
 | v0.4 | Audio, touch controls, settings | planned |
