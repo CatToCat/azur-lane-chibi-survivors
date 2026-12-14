@@ -1,0 +1,10 @@
+node_modules/
+dist/
+
+# Game art is copyrighted and is NOT redistributed with this repository.
+# Run `npm run fetch:chibi` to generate it locally.
+public/chibi/*.png
+public/chibi/*.raw.png
+
+*.local
+.DS_Store

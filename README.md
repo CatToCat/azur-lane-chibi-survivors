@@ -1,0 +1,84 @@
+# Azur Lane · Chibi Survivors
+
+A survivor-like roguelite (Vampire Survivors / Brotato loop) starring the chibi
+sprites from Azur Lane. Auto-target shooting, walk-and-collect XP, three-choice
+level-ups, and a flagship boss every 45 seconds.
+
+Built with **Phaser 4 + TypeScript + Vite**, shipped as a static site.
+
+![status](https://img.shields.io/badge/status-playable%20prototype-4fd1ff)
+![engine](https://img.shields.io/badge/engine-Phaser%204.3-8fe3ff)
+![lang](https://img.shields.io/badge/lang-TypeScript-3178c6)
+
+> Fan project for learning and prototyping. Azur Lane and all character art are
+> (c) Manjuu / Yongshi / Yostar. This repository ships **code only** — game art
+> is downloaded locally by a script and is never committed.
+
+## Quick start
+
+```bash
+npm install
+npm run fetch:chibi   # one-time: downloads 32 chibi sprites (~1.4 MB)
+npm run dev           # http://localhost:5173
+```
+
+`npm run build` runs `tsc --noEmit` and produces `dist/`.
+
+Requirements: Node 18+ and Python 3.9+ with Pillow (`pip install pillow`) for
+the asset script.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| `WASD` / arrow keys | Move |
+| Mouse click on a card, or `1` `2` `3` | Pick an upgrade |
+| `R` | Restart after death |
+
+The game defaults to English; append `?lang=zh` for Chinese copy.
+
+## How it plays
+
+1. Pick a ship from the roster.
+2. Your ship fires automatically at the nearest enemy — position is your only
+   weapon.
+3. Enemies drop XP gems; collect them to level up.
+4. Every level-up pauses the action and offers three upgrades.
+5. A flagship (oversized chibi with a red aura) spawns every 45 seconds.
+6. Survive as long as you can; the death screen reports time, kills and level.
+
+## Project layout
+
+```
+tools/fetch_chibis.py     asset pipeline: wiki API -> download -> trim -> manifest
+public/chibi/             generated sprites (git-ignored)
+src/data/chibis.json      committed manifest of ship ids, names, dimensions
+src/game/strings.ts       all player-facing copy (en + zh)
+src/game/types.ts         palette, shared types
+src/scenes/StartScene.ts  roster grid and ship selection
+src/scenes/GameScene.ts   combat loop, waves, upgrades, boss, HUD, death screen
+docs/ROADMAP.md           phased plan: ship classes, content, Spine assets, shipping
+```
+
+## Asset pipeline
+
+The original chibis are Spine skeletons inside Unity AssetBundles. This project
+uses the community wiki's pre-rendered static sprites instead
+(`https://azurlane.koumakan.jp`, `<Ship>Chibi.png`), which keeps the prototype
+dependency-free. `tools/fetch_chibis.py` pages through `Category:Chibi images`,
+resolves a curated roster, downloads each file, trims the transparent border
+with Pillow, and writes the manifest.
+
+Want real animation? See Phase 3 of the roadmap: export `skel`/`atlas`/`png`
+with `azlassets` + AssetStudio/UnityPy, then either play them with the official
+Spine runtime or bake them into sprite sheets.
+
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md). Next up: per-class weapons so destroyers,
+cruisers, battleships and carriers actually play differently.
+
+## License
+
+Source code is MIT (see [LICENSE](LICENSE)). Game assets are not covered by that
+license and are not distributed here.

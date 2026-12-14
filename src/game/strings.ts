@@ -1,0 +1,120 @@
+/**
+ * Player-facing copy. English is the default; Chinese is selected automatically
+ * for `zh-*` browsers or explicitly with `?lang=zh`.
+ *
+ * Every user-visible string in the game must live here — scenes never hardcode
+ * copy.
+ */
+
+const EN = {
+  title: 'CHIBI SURVIVORS',
+  subtitle: 'AZUR LANE · CHIBI SURVIVORS',
+  rosterLabel: 'Choose your ship',
+  rosterHint: 'Click a ship to sortie · WASD / Arrows to move · auto-fire',
+  assetMissingTitle: 'Sprites not found',
+  assetMissingBody:
+    'Run `npm run fetch:chibi` once to download the chibi sprites from the community wiki, then reload.',
+
+  hudStats: 'Lv.{level}   DMG {dmg}   RATE {rate}/s',
+  hudKills: 'Kills {kills}',
+  level: 'LEVEL {level}',
+  bossDown: 'FLAGSHIP DOWN',
+
+  chooseUpgrade: 'Choose one upgrade',
+  taken: 'Picked {taken} / {max}',
+  pickHint: 'Click a card or press 1 2 3',
+  defeat: 'SORTIE FAILED',
+  runStats: 'Survived {time}    Kills {kills}    Lv.{level}',
+  retry: 'Sortie again  (R)',
+  backToRoster: 'Back to roster',
+
+  'upg.dmg.name': 'Firepower',
+  'upg.dmg.desc': 'Damage +25%',
+  'upg.rate.name': 'Rapid Reload',
+  'upg.rate.desc': 'Fire rate +18%',
+  'upg.shots.name': 'Barrage',
+  'upg.shots.desc': '+1 projectile per volley',
+  'upg.speed.name': 'Maneuvers',
+  'upg.speed.desc': 'Move speed +12%',
+  'upg.hp.name': 'Armor Plate',
+  'upg.hp.desc': 'Max HP +30, heal 30',
+  'upg.magnet.name': 'Magnet Coil',
+  'upg.magnet.desc': 'Pickup radius +60%',
+  'upg.pierce.name': 'AP Rounds',
+  'upg.pierce.desc': 'Projectiles pierce +1 enemy',
+  'upg.crit.name': 'Fire Control',
+  'upg.crit.desc': 'Crit chance +10% (double damage)',
+  'upg.regen.name': 'Damage Control',
+  'upg.regen.desc': 'Regenerate 0.8 HP per second',
+} as const;
+
+export type StringKey = keyof typeof EN;
+
+const ZH: Record<StringKey, string> = {
+  title: '舰 娘 幸 存 者',
+  subtitle: 'AZUR LANE · CHIBI SURVIVORS',
+  rosterLabel: '选择你的舰娘',
+  rosterHint: '点击舰娘出击 · WASD / 方向键 移动 · 自动开火',
+  assetMissingTitle: '未找到小人素材',
+  assetMissingBody: '先运行一次 `npm run fetch:chibi` 从社区 Wiki 下载小人图，然后刷新页面。',
+
+  hudStats: 'Lv.{level}   伤害 {dmg}   射速 {rate}/s',
+  hudKills: '击破 {kills}',
+  level: 'LEVEL {level}',
+  bossDown: '旗舰击破',
+
+  chooseUpgrade: '选择一项强化',
+  taken: '已选 {taken} / {max}',
+  pickHint: '点击卡片 / 按 1 2 3 继续战斗',
+  defeat: '作战失败',
+  runStats: '存活 {time}    击破 {kills}    等级 {level}',
+  retry: '再来一局  (R)',
+  backToRoster: '返回选择舰娘',
+
+  'upg.dmg.name': '火力强化',
+  'upg.dmg.desc': '伤害 +25%',
+  'upg.rate.name': '速射装置',
+  'upg.rate.desc': '射速 +18%',
+  'upg.shots.name': '弹幕扩散',
+  'upg.shots.desc': '每轮多发射 1 枚弹药',
+  'upg.speed.name': '机动推进',
+  'upg.speed.desc': '移动速度 +12%',
+  'upg.hp.name': '装甲强化',
+  'upg.hp.desc': '最大生命 +30，并回复 30',
+  'upg.magnet.name': '磁力收束',
+  'upg.magnet.desc': '拾取范围 +60%',
+  'upg.pierce.name': '穿甲弹头',
+  'upg.pierce.desc': '弹药可多穿透 1 个敌人',
+  'upg.crit.name': '精准校射',
+  'upg.crit.desc': '暴击率 +10%（暴击双倍伤害）',
+  'upg.regen.name': '应急维修',
+  'upg.regen.desc': '每秒回复 0.8 生命',
+};
+
+export type Locale = 'en' | 'zh';
+
+const DICT: Record<Locale, Record<StringKey, string>> = { en: EN, zh: ZH };
+
+function detectLocale(): Locale {
+  const forced = new URLSearchParams(window.location.search).get('lang');
+  if (forced === 'zh' || forced === 'en') return forced;
+  return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+let current: Locale = detectLocale();
+
+export function setLocale(locale: Locale): void {
+  current = locale;
+}
+
+export function getLocale(): Locale {
+  return current;
+}
+
+export function t(key: StringKey, vars?: Record<string, string | number>): string {
+  const template = DICT[current][key] ?? EN[key];
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in vars ? String(vars[name]) : match
+  );
+}

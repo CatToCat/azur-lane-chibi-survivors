@@ -1,0 +1,21 @@
+{
+  "name": "azur-lane-chibi-survivors",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Survivor-like roguelite starring Azur Lane chibi sprites (Phaser 4 + TypeScript).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "fetch:chibi": "py tools/fetch_chibis.py"
+  },
+  "dependencies": {
+    "phaser": "^4.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vite": "^6.3.0"
+  }
+}

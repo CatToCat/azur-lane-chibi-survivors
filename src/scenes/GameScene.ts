@@ -1,0 +1,1001 @@
+import Phaser from 'phaser';
+import manifest from '../data/chibis.json';
+import { t, type StringKey } from '../game/strings';
+import { C, FONT, type Chibi } from '../game/types';
+
+const CHIBIS = manifest as Chibi[];
+const WORLD_W = 2600;
+const WORLD_H = 1900;
+const MAX_ENEMIES = 130;
+
+type Sprite = Phaser.Physics.Arcade.Sprite;
+type Group = Phaser.Physics.Arcade.Group;
+
+interface Stats {
+  damage: number;
+  rate: number; // ms between volleys
+  shots: number;
+  speed: number;
+  maxHp: number;
+  magnet: number;
+  pierce: number;
+  crit: number;
+  regen: number;
+}
+
+interface UpgradeDef {
+  id: string;
+  max: number;
+  apply: () => void;
+}
+
+const ARCHETYPES = {
+  small: { h: 66, hp: 8, speed: 106, dmg: 5, xp: 1 },
+  normal: { h: 88, hp: 18, speed: 78, dmg: 7, xp: 1 },
+  tank: { h: 112, hp: 48, speed: 50, dmg: 10, xp: 3 },
+} as const;
+
+type ArchKey = keyof typeof ARCHETYPES;
+
+export class GameScene extends Phaser.Scene {
+  // --- runtime state -------------------------------------------------------
+  private starter!: Chibi;
+  private stats!: Stats;
+  private hp = 100;
+  private level = 1;
+  private xp = 0;
+  private xpNeed = 6;
+  private kills = 0;
+  private elapsed = 0;
+  private paused = false;
+  private dead = false;
+  private nextBossAt = 45;
+  private invulnUntil = 0;
+  private taken = new Map<string, number>();
+
+  // --- objects -------------------------------------------------------------
+  private player!: Sprite;
+  private playerBody!: Phaser.Physics.Arcade.Body;
+  private playerShadow!: Phaser.GameObjects.Ellipse;
+  private playerRing!: Phaser.GameObjects.Image;
+  private bullets!: Group;
+  private enemies!: Group;
+  private gems!: Group;
+  private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+
+  // --- hud -----------------------------------------------------------------
+  private hpFill!: Phaser.GameObjects.Rectangle;
+  private hpText!: Phaser.GameObjects.Text;
+  private xpFill!: Phaser.GameObjects.Rectangle;
+  private timerText!: Phaser.GameObjects.Text;
+  private levelText!: Phaser.GameObjects.Text;
+  private killText!: Phaser.GameObjects.Text;
+  private lastHud = { hp: -1, level: -1, kills: -1 };
+  private overlay?: Phaser.GameObjects.Container;
+  private pendingOptions: UpgradeDef[] = [];
+
+  private fireTimer = 0;
+  private spawnTimer = 0;
+  private spawnInterval = 0.85;
+
+  constructor() {
+    super('Game');
+  }
+
+  init(data: { starterId?: string }): void {
+    this.starter = CHIBIS.find((c) => c.id === data.starterId) ?? CHIBIS[0];
+    this.hp = 100;
+    this.level = 1;
+    this.xp = 0;
+    this.xpNeed = 6;
+    this.kills = 0;
+    this.elapsed = 0;
+    this.paused = false;
+    this.dead = false;
+    this.nextBossAt = 45;
+    this.invulnUntil = 0;
+    this.taken = new Map();
+    this.fireTimer = 0;
+    this.spawnTimer = 0;
+    this.spawnInterval = 0.85;
+    this.lastHud = { hp: -1, level: -1, kills: -1 };
+    this.overlay = undefined;
+    this.pendingOptions = [];
+    this.stats = {
+      damage: 12,
+      rate: 580,
+      shots: 1,
+      speed: 235,
+      maxHp: 100,
+      magnet: 130,
+      pierce: 0,
+      crit: 0.05,
+      regen: 0,
+    };
+  }
+
+  create(): void {
+    this.makeTextures();
+    this.buildWorld();
+    this.buildPlayer();
+    this.buildGroups();
+    this.buildHud();
+    this.bindCollisions();
+
+    this.keys = this.input.keyboard!.addKeys(
+      'W,A,S,D,UP,LEFT,DOWN,RIGHT,R,ONE,TWO,THREE'
+    ) as Record<string, Phaser.Input.Keyboard.Key>;
+
+    this.cameras.main.fadeIn(300, 5, 8, 15);
+  }
+
+  // =========================================================================
+  // setup
+  // =========================================================================
+
+  private makeTextures(): void {
+    if (this.textures.exists('px_bullet')) return;
+
+    const g = this.add.graphics();
+
+    // bullet: soft cyan orb
+    g.fillStyle(C.cyan, 0.25);
+    g.fillCircle(9, 9, 9);
+    g.fillStyle(0xffffff, 0.95);
+    g.fillCircle(9, 9, 5);
+    g.generateTexture('px_bullet', 18, 18);
+    g.clear();
+
+    // xp gem
+    g.fillStyle(C.xp, 0.25);
+    g.fillCircle(8, 8, 8);
+    g.fillStyle(C.xp, 1);
+    g.fillPoints(
+      [
+        new Phaser.Math.Vector2(8, 1),
+        new Phaser.Math.Vector2(14, 8),
+        new Phaser.Math.Vector2(8, 15),
+        new Phaser.Math.Vector2(2, 8),
+      ],
+      true
+    );
+    g.generateTexture('px_gem', 16, 16);
+    g.clear();
+
+    // spark
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(3, 3, 3);
+    g.generateTexture('px_spark', 6, 6);
+    g.clear();
+
+    // hostile marker ring (under enemy feet)
+    g.lineStyle(3, 0xff5d6c, 0.85);
+    g.strokeEllipse(24, 10, 44, 18);
+    g.generateTexture('px_ring', 48, 20);
+    g.clear();
+
+    g.lineStyle(3, 0x4fd1ff, 0.9);
+    g.strokeEllipse(30, 12, 56, 22);
+    g.generateTexture('px_ring_ally', 60, 24);
+    g.clear();
+
+    // boss aura
+    g.fillStyle(0xff4b60, 0.16);
+    g.fillCircle(64, 64, 62);
+    g.fillStyle(0xff4b60, 0.1);
+    g.fillCircle(64, 64, 44);
+    g.generateTexture('px_aura', 128, 128);
+    g.destroy();
+  }
+
+  private buildWorld(): void {
+    this.physics.world.setBounds(0, 0, WORLD_W, WORLD_H);
+    this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H);
+    this.cameras.main.setBackgroundColor(C.bg);
+
+    const ground = this.add.graphics().setDepth(0);
+    ground.fillStyle(0x071120, 1);
+    ground.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // grid
+    ground.lineStyle(1, 0x123350, 0.55);
+    for (let x = 0; x <= WORLD_W; x += 64) ground.lineBetween(x, 0, x, WORLD_H);
+    for (let y = 0; y <= WORLD_H; y += 64) ground.lineBetween(0, y, WORLD_W, y);
+
+    // arena border glow
+    ground.lineStyle(3, C.cyan, 0.35);
+    ground.strokeRect(2, 2, WORLD_W - 4, WORLD_H - 4);
+
+    // deco: a few ocean-ish light pools
+    ground.fillStyle(0x0d2a44, 0.28);
+    const rnd = new Phaser.Math.RandomDataGenerator(['azl']);
+    for (let i = 0; i < 26; i++) {
+      ground.fillCircle(rnd.between(0, WORLD_W), rnd.between(0, WORLD_H), rnd.between(60, 160));
+    }
+  }
+
+  private buildPlayer(): void {
+    const x = WORLD_W / 2;
+    const y = WORLD_H / 2;
+
+    this.playerShadow = this.add
+      .ellipse(x, y, 62, 18, 0x000000, 0.35)
+      .setDepth(9);
+
+    this.playerRing = this.add.image(x, y - 2, 'px_ring_ally').setDepth(9).setAlpha(0.75);
+
+    this.player = this.physics.add
+      .sprite(x, y, this.starter.id)
+      .setOrigin(0.5, 1)
+      .setDepth(20);
+
+    const scale = 96 / this.player.height;
+    this.player.setScale(scale);
+    this.feetBody(this.player, 26, 16);
+
+    this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
+    this.playerBody.setCollideWorldBounds(true);
+
+    this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+  }
+
+  private buildGroups(): void {
+    this.bullets = this.physics.add.group({
+      classType: Phaser.Physics.Arcade.Image,
+      maxSize: 220,
+      allowGravity: false,
+    });
+    this.enemies = this.physics.add.group({ allowGravity: false });
+    this.gems = this.physics.add.group({ allowGravity: false });
+
+    this.sparks = this.add.particles(0, 0, 'px_spark', {
+      speed: { min: 60, max: 190 },
+      lifespan: 320,
+      scale: { start: 0.8, end: 0 },
+      alpha: { start: 1, end: 0 },
+      quantity: 0,
+      emitting: false,
+      blendMode: 'ADD',
+    }) as Phaser.GameObjects.Particles.ParticleEmitter;
+    this.sparks.setDepth(30);
+  }
+
+  private bindCollisions(): void {
+    this.physics.add.overlap(this.bullets, this.enemies, (bObj, eObj) => {
+      this.onBulletHit(bObj as Sprite, eObj as Sprite);
+    });
+
+    this.physics.add.overlap(this.player, this.gems, (_p, gObj) => {
+      this.collectGem(gObj as Sprite);
+    });
+
+    this.physics.add.overlap(this.player, this.enemies, (_p, eObj) => {
+      this.onContact(eObj as Sprite);
+    });
+  }
+
+  private buildHud(): void {
+    const { width, height } = this.scale;
+    const ui = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
+
+    const panel = this.add
+      .rectangle(16, 14, 286, 66, C.panel, 0.72)
+      .setOrigin(0, 0)
+      .setStrokeStyle(1, C.line, 0.9);
+
+    this.levelText = this.add.text(26, 20, '', {
+      fontFamily: FONT,
+      fontSize: '13px',
+      color: C.cyanSoft,
+    });
+
+    const hpBg = this.add.rectangle(26, 44, 206, 12, 0x0a2233).setOrigin(0, 0.5);
+    this.hpFill = this.add.rectangle(26, 44, 206, 12, C.danger).setOrigin(0, 0.5);
+    this.hpText = this.add
+      .text(26, 54, '', { fontFamily: FONT, fontSize: '11px', color: C.dim })
+      .setOrigin(0, 0);
+
+    this.timerText = this.add
+      .text(width / 2, 22, '00:00', {
+        fontFamily: FONT,
+        fontSize: '26px',
+        fontStyle: 'bold',
+        color: '#eaf7ff',
+      })
+      .setOrigin(0.5, 0)
+      .setShadow(0, 0, '#4fd1ff', 12, false, true);
+
+    this.killText = this.add
+      .text(width - 24, 24, '', { fontFamily: FONT, fontSize: '14px', color: C.gold })
+      .setOrigin(1, 0);
+
+    const xpBg = this.add.rectangle(24, height - 18, width - 48, 8, 0x0a2233).setOrigin(0, 0.5);
+    this.xpFill = this.add.rectangle(24, height - 18, 0, 8, C.xp).setOrigin(0, 0.5);
+
+    ui.add([panel, this.levelText, hpBg, this.hpFill, this.hpText, this.timerText, this.killText, xpBg, this.xpFill]);
+  }
+
+  private feetBody(sprite: Sprite, wPx: number, hPx: number): void {
+    const s = sprite.scaleX || 1;
+    const body = sprite.body as Phaser.Physics.Arcade.Body;
+    body.setSize(wPx / s, hPx / s);
+    body.setOffset((sprite.width - wPx / s) / 2, sprite.height - hPx / s);
+    body.setAllowGravity(false);
+  }
+
+  // =========================================================================
+  // main loop
+  // =========================================================================
+
+  update(_time: number, delta: number): void {
+    if (this.input.keyboard?.checkDown(this.keys.R, 200) && (this.dead || this.paused)) {
+      this.scene.restart({ starterId: this.starter.id });
+      return;
+    }
+    if (this.paused && this.pendingOptions.length > 0) {
+      const k = this.keys;
+      if (Phaser.Input.Keyboard.JustDown(k.ONE)) this.chooseUpgrade(this.pendingOptions[0]);
+      else if (Phaser.Input.Keyboard.JustDown(k.TWO)) this.chooseUpgrade(this.pendingOptions[1]);
+      else if (Phaser.Input.Keyboard.JustDown(k.THREE)) this.chooseUpgrade(this.pendingOptions[2]);
+      return;
+    }
+    if (this.dead || this.paused) return;
+
+    const dt = Math.min(delta, 50) / 1000;
+    this.elapsed += dt;
+
+    this.movePlayer();
+    this.tickFire(dt);
+    this.tickSpawner(dt);
+    this.tickEnemies();
+    this.tickBullets(dt);
+    this.tickGems();
+    this.tickRegen(dt);
+    this.tickHud();
+  }
+
+  private movePlayer(): void {
+    const k = this.keys;
+    const vx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
+    const vy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
+
+    const v = new Phaser.Math.Vector2(vx, vy).normalize().scale(this.stats.speed);
+    this.playerBody.setVelocity(v.x, v.y);
+
+    if (vx !== 0) this.player.setFlipX(vx < 0);
+
+    // chibi bob while walking (visual only: squash the shadow, never the body)
+    const walking = vx !== 0 || vy !== 0;
+    const bob = walking ? Math.sin(this.time.now / 90) * 0.08 : 0;
+    this.playerShadow.setPosition(this.player.x, this.player.y - 4);
+    this.playerShadow.setScale(1 - bob, 1 - bob);
+    this.playerRing.setPosition(this.player.x, this.player.y - 2);
+  }
+
+  private tickFire(dt: number): void {
+    this.fireTimer -= dt * 1000;
+    if (this.fireTimer > 0) return;
+
+    const target = this.nearestEnemy(480);
+    if (!target) {
+      this.fireTimer = 80;
+      return;
+    }
+    this.fireTimer = this.stats.rate;
+
+    const base = Phaser.Math.Angle.Between(this.player.x, this.player.y - 40, target.x, target.y - 20);
+    const spread = 0.16;
+    for (let i = 0; i < this.stats.shots; i++) {
+      const offset = (i - (this.stats.shots - 1) / 2) * spread;
+      this.spawnBullet(base + offset);
+    }
+    this.player.setFlipX(target.x < this.player.x);
+  }
+
+  private spawnBullet(angle: number): void {
+    const b = this.bullets.get(this.player.x, this.player.y - 44, 'px_bullet') as Sprite | null;
+    if (!b) return;
+    b.enableBody(true, this.player.x, this.player.y - 44, true, true);
+    b.setDepth(25).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3);
+    const body = b.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    body.setVelocity(Math.cos(angle) * 660, Math.sin(angle) * 660);
+    b.setData('ttl', 0.95);
+    b.setData('hits', 0);
+    b.setRotation(angle);
+  }
+
+  private nearestEnemy(range: number): Sprite | null {
+    let best: Sprite | null = null;
+    let bestD = range * range;
+    for (const obj of this.enemies.getChildren()) {
+      const e = obj as Sprite;
+      if (!e.active) continue;
+      const d = Phaser.Math.Distance.Squared(this.player.x, this.player.y - 40, e.x, e.y - 20);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private tickSpawner(dt: number): void {
+    this.spawnInterval = Math.max(0.2, 0.78 - this.elapsed * 0.0055);
+
+    if (this.elapsed >= this.nextBossAt) {
+      this.spawnBoss();
+      this.nextBossAt += 45;
+    }
+
+    this.spawnTimer -= dt;
+    if (this.spawnTimer > 0) return;
+    this.spawnTimer = this.spawnInterval;
+
+    if (this.enemies.countActive(true) >= MAX_ENEMIES) return;
+
+    const t = this.elapsed;
+    const rnd = Math.random();
+    let key: ArchKey = 'normal';
+    if (t < 22) key = rnd < 0.85 ? 'small' : 'normal';
+    else if (t < 70) key = rnd < 0.5 ? 'small' : rnd < 0.88 ? 'normal' : 'tank';
+    else key = rnd < 0.38 ? 'small' : rnd < 0.78 ? 'normal' : 'tank';
+
+    const batch = t > 75 && Math.random() < 0.35 ? 2 : 1;
+    for (let i = 0; i < batch; i++) this.spawnEnemy(key);
+  }
+
+  private spawnPoint(): Phaser.Math.Vector2 {
+    const cam = this.cameras.main;
+    const radius = Math.max(cam.width, cam.height) * 0.74;
+    const a = Math.random() * Math.PI * 2;
+    return new Phaser.Math.Vector2(
+      Phaser.Math.Clamp(this.player.x + Math.cos(a) * radius, 40, WORLD_W - 40),
+      Phaser.Math.Clamp(this.player.y + Math.sin(a) * radius, 40, WORLD_H - 40)
+    );
+  }
+
+  private spawnEnemy(key: ArchKey): void {
+    const a = ARCHETYPES[key];
+    const p = this.spawnPoint();
+    const pool = CHIBIS.filter((c) => c.id !== this.starter.id);
+    const c = pool[Math.floor(Math.random() * pool.length)];
+
+    const e = this.enemies.create(p.x, p.y, c.id) as Sprite;
+    if (!e) return;
+    e.setOrigin(0.5, 1).setDepth(10);
+    e.setScale(a.h / e.height);
+    this.feetBody(e, 20, 12);
+
+    const hpScale = 1 + this.elapsed / 55;
+    e.setData('hp', a.hp * hpScale);
+    e.setData('maxHp', a.hp * hpScale);
+    e.setData('speed', a.speed * (1 + this.elapsed / 400));
+    e.setData('dmg', a.dmg);
+    e.setData('xp', a.xp);
+    e.setData('flashUntil', 0);
+    const ring = this.add
+      .image(p.x, p.y - 2, 'px_ring')
+      .setDepth(9)
+      .setAlpha(0.5)
+      .setScale(a.h / 70);
+    e.setData('ring', ring);
+    body(e).setVelocity(0, 0);
+  }
+
+  private spawnBoss(): void {
+    const pool = CHIBIS.filter((c) => c.id !== this.starter.id);
+    const c = pool[Math.floor(Math.random() * pool.length)];
+    const p = this.spawnPoint();
+
+    const boss = this.enemies.create(p.x, p.y, c.id) as Sprite;
+    boss.setOrigin(0.5, 1).setDepth(12);
+    boss.setScale(176 / boss.height);
+    this.feetBody(boss, 46, 20);
+
+    const hp = 260 * (1 + this.elapsed / 60);
+    boss.setData('hp', hp);
+    boss.setData('maxHp', hp);
+    boss.setData('speed', 52);
+    boss.setData('dmg', 22);
+    boss.setData('xp', 14);
+    boss.setData('flashUntil', 0);
+    boss.setData('boss', true);
+
+    const aura = this.add.image(p.x, p.y - 60, 'px_aura').setDepth(11).setScale(1.3);
+    aura.setData('owner', boss);
+    this.tweens.add({
+      targets: aura,
+      scale: 1.55,
+      alpha: 0.6,
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+    });
+    boss.setData('aura', aura);
+  }
+
+  private tickEnemies(): void {
+    const now = this.time.now;
+    for (const obj of this.enemies.getChildren()) {
+      const e = obj as Sprite;
+      if (!e.active) continue;
+
+      const dx = this.player.x - e.x;
+      const dy = this.player.y - e.y;
+      const speed = e.getData('speed') as number;
+      const len = Math.hypot(dx, dy) || 1;
+      const v = body(e);
+      v.setVelocity((dx / len) * speed, (dy / len) * speed);
+      if (Math.abs(dx) > 4) e.setFlipX(dx < 0);
+
+      if ((e.getData('flashUntil') as number) > 0 && (e.getData('flashUntil') as number) < now) {
+        e.setData('flashUntil', 0);
+        e.clearTint();
+        e.setTintMode(Phaser.TintModes.MULTIPLY);
+      }
+
+      const aura = e.getData('aura') as Phaser.GameObjects.Image | undefined;
+      if (aura) aura.setPosition(e.x, e.y - 60);
+      const ring = e.getData('ring') as Phaser.GameObjects.Image | undefined;
+      if (ring) ring.setPosition(e.x, e.y - 2);
+    }
+  }
+
+  private tickBullets(dt: number): void {
+    for (const obj of this.bullets.getChildren()) {
+      const b = obj as Sprite;
+      if (!b.active) continue;
+      const ttl = (b.getData('ttl') as number) - dt;
+      if (ttl <= 0) {
+        b.disableBody(true, true);
+        continue;
+      }
+      b.setData('ttl', ttl);
+      const v = b.body as Phaser.Physics.Arcade.Body;
+      if (v.x < 0 || v.x > WORLD_W || v.y < 0 || v.y > WORLD_H) b.disableBody(true, true);
+    }
+  }
+
+  private tickGems(): void {
+    const px = this.player.x;
+    const py = this.player.y - 30;
+    const r2 = this.stats.magnet * this.stats.magnet;
+
+    for (const obj of this.gems.getChildren()) {
+      const g = obj as Sprite;
+      if (!g.active) continue;
+      const d = Phaser.Math.Distance.Squared(px, py, g.x, g.y);
+      if (d < r2) {
+        this.physics.moveTo(g, px, py, 620);
+      }
+    }
+  }
+
+  private tickRegen(dt: number): void {
+    if (this.stats.regen <= 0) return;
+    this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.regen * dt);
+  }
+
+  private tickHud(): void {
+    const hpPct = Phaser.Math.Clamp(this.hp / this.stats.maxHp, 0, 1);
+    this.hpFill.width = 206 * hpPct;
+    this.hpFill.setFillStyle(hpPct < 0.34 ? 0xff3b4d : C.danger);
+
+    if (this.lastHud.hp !== Math.round(this.hp)) {
+      this.lastHud.hp = Math.round(this.hp);
+      this.hpText.setText(`${Math.ceil(this.hp)}/${this.stats.maxHp}`);
+    }
+    if (this.lastHud.level !== this.level) {
+      this.lastHud.level = this.level;
+      this.levelText.setText(
+        t('hudStats', {
+          level: this.level,
+          dmg: Math.round(this.stats.damage),
+          rate: (1000 / this.stats.rate).toFixed(1),
+        })
+      );
+    }
+    if (this.lastHud.kills !== this.kills) {
+      this.lastHud.kills = this.kills;
+      this.killText.setText(t('hudKills', { kills: this.kills }));
+    }
+
+    const mm = Math.floor(this.elapsed / 60).toString().padStart(2, '0');
+    const ss = Math.floor(this.elapsed % 60).toString().padStart(2, '0');
+    this.timerText.setText(`${mm}:${ss}`);
+
+    const need = this.xpNeed;
+    this.xpFill.width = (this.scale.width - 48) * Phaser.Math.Clamp(this.xp / need, 0, 1);
+  }
+
+  // =========================================================================
+  // combat
+  // =========================================================================
+
+  private onBulletHit(b: Sprite, e: Sprite): void {
+    if (!b.active || !e.active) return;
+
+    const hits = (b.getData('hits') as number) ?? 0;
+    const crit = Math.random() < this.stats.crit;
+    const dmg = this.stats.damage * (crit ? 2 : 1);
+
+    this.damageEnemy(e, dmg);
+    this.sparks.emitParticleAt(b.x, b.y, crit ? 8 : 4);
+
+    if (hits >= this.stats.pierce) {
+      b.disableBody(true, true);
+    } else {
+      b.setData('hits', hits + 1);
+    }
+  }
+
+  private damageEnemy(e: Sprite, dmg: number): void {
+    const hp = (e.getData('hp') as number) - dmg;
+    e.setData('hp', hp);
+    e.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    e.setData('flashUntil', this.time.now + 70);
+
+    if (hp > 0) return;
+
+    const xp = (e.getData('xp') as number) ?? 1;
+    const boss = !!e.getData('boss');
+    const aura = e.getData('aura') as Phaser.GameObjects.Image | undefined;
+    aura?.destroy();
+    const ring = e.getData('ring') as Phaser.GameObjects.Image | undefined;
+    ring?.destroy();
+
+    this.kills += 1;
+    this.sparks.emitParticleAt(e.x, e.y - 20, boss ? 40 : 8);
+
+    for (let i = 0; i < xp; i++) {
+      const gx = e.x + Phaser.Math.Between(-14, 14);
+      const gy = e.y + Phaser.Math.Between(-8, 8);
+      const gem = this.gems.get(gx, gy, 'px_gem') as Sprite | null;
+      if (!gem) break;
+      gem.enableBody(true, gx, gy, true, true);
+      gem.setDepth(5).setScale(boss ? 1.7 : 1.15);
+      body(gem).setAllowGravity(false);
+      body(gem).setVelocity(Phaser.Math.Between(-40, 40), Phaser.Math.Between(-40, 40));
+      body(gem).setDrag(300, 300);
+      gem.setData('value', 1);
+    }
+
+    if (boss) {
+      this.cameras.main.shake(180, 0.012);
+      this.showBanner(t('bossDown'));
+    }
+
+    e.disableBody(true, true);
+  }
+
+  private collectGem(g: Sprite): void {
+    if (!g.active) return;
+    this.xp += (g.getData('value') as number) ?? 1;
+    g.disableBody(true, true);
+    while (this.xp >= this.xpNeed) {
+      this.xp -= this.xpNeed;
+      this.level += 1;
+      this.xpNeed = Math.floor(6 + (this.level - 1) * 3.5);
+      this.pendingLevelUps += 1;
+    }
+    if (this.pendingLevelUps > 0 && !this.paused) this.openUpgrade();
+  }
+
+  private pendingLevelUps = 0;
+
+  private onContact(e: Sprite): void {
+    if (this.time.now < this.invulnUntil || this.dead) return;
+    const dmg = e.getData('dmg') as number;
+    this.hp -= dmg;
+    this.invulnUntil = this.time.now + 850;
+
+    this.cameras.main.shake(120, 0.008);
+    this.cameras.main.flash(90, 120, 10, 20, false);
+    this.tweens.add({
+      targets: this.player,
+      alpha: 0.35,
+      duration: 90,
+      yoyo: true,
+      repeat: 3,
+      onComplete: () => this.player.setAlpha(1),
+    });
+
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.gameOver();
+    }
+  }
+
+  // =========================================================================
+  // upgrade panel
+  // =========================================================================
+
+  private upgradePool(): UpgradeDef[] {
+    const pick = (id: string) => this.taken.get(id) ?? 0;
+
+    return [
+      {
+        id: 'dmg',
+        max: 6,
+        apply: () => {
+          this.stats.damage *= 1.25;
+        },
+      },
+      {
+        id: 'rate',
+        max: 6,
+        apply: () => {
+          this.stats.rate = Math.max(140, this.stats.rate * 0.82);
+        },
+      },
+      {
+        id: 'shots',
+        max: 4,
+        apply: () => {
+          this.stats.shots += 1;
+        },
+      },
+      {
+        id: 'speed',
+        max: 4,
+        apply: () => {
+          this.stats.speed *= 1.12;
+        },
+      },
+      {
+        id: 'hp',
+        max: 5,
+        apply: () => {
+          this.stats.maxHp += 30;
+          this.hp = Math.min(this.stats.maxHp, this.hp + 30);
+        },
+      },
+      {
+        id: 'magnet',
+        max: 3,
+        apply: () => {
+          this.stats.magnet *= 1.6;
+        },
+      },
+      {
+        id: 'pierce',
+        max: 3,
+        apply: () => {
+          this.stats.pierce += 1;
+        },
+      },
+      {
+        id: 'crit',
+        max: 4,
+        apply: () => {
+          this.stats.crit = Math.min(0.7, this.stats.crit + 0.1);
+        },
+      },
+      {
+        id: 'regen',
+        max: 4,
+        apply: () => {
+          this.stats.regen += 0.8;
+        },
+      },
+    ].filter((u) => pick(u.id) < u.max);
+  }
+
+  private openUpgrade(): void {
+    this.paused = true;
+    this.physics.pause();
+
+    const options = Phaser.Utils.Array.Shuffle(this.upgradePool()).slice(0, 3);
+    const { width, height } = this.scale;
+
+    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(2000);
+    this.overlay = overlay;
+    this.pendingOptions = options;
+
+    const dim = this.add.rectangle(0, 0, width, height, 0x03060c, 0.72).setOrigin(0).setInteractive();
+    overlay.add(dim);
+
+    overlay.add(
+      this.add
+        .text(width / 2, 132, t('level', { level: this.level }), {
+          fontFamily: FONT,
+          fontSize: '30px',
+          fontStyle: 'bold',
+          color: '#eaf7ff',
+        })
+        .setOrigin(0.5)
+        .setShadow(0, 0, '#4fd1ff', 14, false, true)
+    );
+    overlay.add(
+      this.add
+        .text(width / 2, 166, t('chooseUpgrade'), { fontFamily: FONT, fontSize: '13px', color: C.dim })
+        .setOrigin(0.5)
+    );
+
+    const cardW = 236;
+    const gap = 22;
+    const totalW = options.length * cardW + (options.length - 1) * gap;
+    const left = (width - totalW) / 2;
+
+    options.forEach((u, i) => {
+      const cx = left + i * (cardW + gap) + cardW / 2;
+      const cy = height / 2 + 30;
+
+      const card = this.add.container(cx, cy);
+      const bg = this.add
+        .rectangle(0, 0, cardW, 168, C.panel, 0.97)
+        .setStrokeStyle(2, C.line)
+        .setInteractive({ useHandCursor: true });
+
+      const title = this.add
+        .text(0, -48, t(`upg.${u.id}.name` as StringKey), {
+          fontFamily: FONT,
+          fontSize: '21px',
+          color: C.cyanSoft,
+        })
+        .setOrigin(0.5);
+      const desc = this.add
+        .text(0, 4, t(`upg.${u.id}.desc` as StringKey), {
+          fontFamily: FONT,
+          fontSize: '14px',
+          color: '#bcd7ea',
+          align: 'center',
+          wordWrap: { width: cardW - 40 },
+        })
+        .setOrigin(0.5);
+      const stack = this.add
+        .text(0, 58, t('taken', { taken: this.taken.get(u.id) ?? 0, max: u.max }), {
+          fontFamily: FONT,
+          fontSize: '11px',
+          color: C.dim,
+        })
+        .setOrigin(0.5);
+
+      card.add([bg, title, desc, stack]);
+      overlay.add(card);
+
+      bg.on('pointerover', () => {
+        bg.setStrokeStyle(2, C.cyan);
+        bg.setFillStyle(C.panelHi, 1);
+        card.setScale(1.04);
+      });
+      bg.on('pointerout', () => {
+        bg.setStrokeStyle(2, C.line);
+        bg.setFillStyle(C.panel, 0.97);
+        card.setScale(1);
+      });
+      bg.on('pointerdown', () => this.chooseUpgrade(u));
+    });
+
+    overlay.add(
+      this.add
+        .text(width / 2, height - 40, t('pickHint'), {
+          fontFamily: FONT,
+          fontSize: '12px',
+          color: C.dim,
+        })
+        .setOrigin(0.5)
+    );
+
+    overlay.setAlpha(0);
+    this.tweens.add({ targets: overlay, alpha: 1, duration: 160 });
+  }
+
+  private chooseUpgrade(u: UpgradeDef): void {
+    if (!this.paused || !this.overlay) return;
+
+    u.apply();
+    this.taken.set(u.id, (this.taken.get(u.id) ?? 0) + 1);
+    this.pendingLevelUps -= 1;
+
+    this.overlay.destroy();
+    this.overlay = undefined;
+
+    if (this.pendingLevelUps > 0) {
+      this.time.delayedCall(80, () => {
+        if (!this.dead) this.openUpgrade();
+      });
+      return;
+    }
+
+    this.pendingOptions = [];
+    this.physics.resume();
+    this.paused = false;
+  }
+
+  // =========================================================================
+  // game over
+  // =========================================================================
+
+  private gameOver(): void {
+    this.dead = true;
+    this.physics.pause();
+    this.cameras.main.flash(260, 120, 10, 20);
+
+    const { width, height } = this.scale;
+    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(3000);
+    const dim = this.add.rectangle(0, 0, width, height, 0x03060c, 0.82).setOrigin(0).setInteractive();
+    overlay.add(dim);
+
+    overlay.add(
+      this.add
+        .text(width / 2, height / 2 - 92, t('defeat'), {
+          fontFamily: FONT,
+          fontSize: '38px',
+          fontStyle: 'bold',
+          color: '#ff8b96',
+        })
+        .setOrigin(0.5)
+    );
+
+    const mm = Math.floor(this.elapsed / 60).toString().padStart(2, '0');
+    const ss = Math.floor(this.elapsed % 60).toString().padStart(2, '0');
+
+    overlay.add(
+      this.add
+        .text(
+          width / 2,
+          height / 2 - 24,
+          t('runStats', { time: `${mm}:${ss}`, kills: this.kills, level: this.level }),
+          { fontFamily: FONT, fontSize: '17px', color: '#cfe8ff' }
+        )
+        .setOrigin(0.5)
+    );
+
+    const btn = this.add
+      .rectangle(width / 2, height / 2 + 60, 220, 52, C.panelHi)
+      .setStrokeStyle(2, C.cyan)
+      .setInteractive({ useHandCursor: true });
+    const btnText = this.add
+      .text(width / 2, height / 2 + 60, t('retry'), {
+        fontFamily: FONT,
+        fontSize: '18px',
+        color: '#eaf7ff',
+      })
+      .setOrigin(0.5);
+    btn.on('pointerover', () => btn.setFillStyle(0x1d4666));
+    btn.on('pointerout', () => btn.setFillStyle(C.panelHi));
+    btn.on('pointerdown', () => this.scene.restart({ starterId: this.starter.id }));
+
+    const back = this.add
+      .text(width / 2, height / 2 + 124, t('backToRoster'), {
+        fontFamily: FONT,
+        fontSize: '13px',
+        color: C.dim,
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    back.on('pointerdown', () => this.scene.start('Start'));
+
+    overlay.add([btn, btnText, back]);
+  }
+
+  private showBanner(text: string): void {
+    const t = this.add
+      .text(this.scale.width / 2, 150, text, {
+        fontFamily: FONT,
+        fontSize: '26px',
+        fontStyle: 'bold',
+        color: '#ffd479',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(1500)
+      .setShadow(0, 0, '#ff9a3c', 16, false, true);
+
+    this.tweens.add({
+      targets: t,
+      y: 120,
+      alpha: 0,
+      duration: 1400,
+      ease: 'Cubic.easeOut',
+      onComplete: () => t.destroy(),
+    });
+  }
+}
+
+function body(s: Sprite): Phaser.Physics.Arcade.Body {
+  return s.body as Phaser.Physics.Arcade.Body;
+}

@@ -1,0 +1,226 @@
+[
+  {
+    "id": "laffey",
+    "name": "Laffey",
+    "file": "chibi/laffey.png",
+    "w": 147,
+    "h": 149
+  },
+  {
+    "id": "javelin",
+    "name": "Javelin",
+    "file": "chibi/javelin.png",
+    "w": 112,
+    "h": 148
+  },
+  {
+    "id": "ayanami",
+    "name": "Ayanami",
+    "file": "chibi/ayanami.png",
+    "w": 120,
+    "h": 150
+  },
+  {
+    "id": "z23",
+    "name": "Z23",
+    "file": "chibi/z23.png",
+    "w": 112,
+    "h": 149
+  },
+  {
+    "id": "shimakaze",
+    "name": "Shimakaze",
+    "file": "chibi/shimakaze.png",
+    "w": 119,
+    "h": 150
+  },
+  {
+    "id": "yukikaze",
+    "name": "Yukikaze",
+    "file": "chibi/yukikaze.png",
+    "w": 131,
+    "h": 152
+  },
+  {
+    "id": "belfast",
+    "name": "Belfast",
+    "file": "chibi/belfast.png",
+    "w": 132,
+    "h": 141
+  },
+  {
+    "id": "sirius",
+    "name": "Sirius",
+    "file": "chibi/sirius.png",
+    "w": 135,
+    "h": 143
+  },
+  {
+    "id": "prinzeugen",
+    "name": "Prinz Eugen",
+    "file": "chibi/prinzeugen.png",
+    "w": 148,
+    "h": 150
+  },
+  {
+    "id": "takao",
+    "name": "Takao",
+    "file": "chibi/takao.png",
+    "w": 148,
+    "h": 149
+  },
+  {
+    "id": "atago",
+    "name": "Atago",
+    "file": "chibi/atago.png",
+    "w": 145,
+    "h": 150
+  },
+  {
+    "id": "helena",
+    "name": "Helena",
+    "file": "chibi/helena.png",
+    "w": 125,
+    "h": 148
+  },
+  {
+    "id": "cleveland",
+    "name": "Cleveland",
+    "file": "chibi/cleveland.png",
+    "w": 123,
+    "h": 168
+  },
+  {
+    "id": "baltimore",
+    "name": "Baltimore",
+    "file": "chibi/baltimore.png",
+    "w": 101,
+    "h": 152
+  },
+  {
+    "id": "cheshire",
+    "name": "Cheshire",
+    "file": "chibi/cheshire.png",
+    "w": 131,
+    "h": 150
+  },
+  {
+    "id": "drake",
+    "name": "Drake",
+    "file": "chibi/drake.png",
+    "w": 150,
+    "h": 150
+  },
+  {
+    "id": "akagi",
+    "name": "Akagi",
+    "file": "chibi/akagi.png",
+    "w": 147,
+    "h": 150
+  },
+  {
+    "id": "kaga",
+    "name": "Kaga",
+    "file": "chibi/kaga.png",
+    "w": 143,
+    "h": 149
+  },
+  {
+    "id": "amagi",
+    "name": "Amagi",
+    "file": "chibi/amagi.png",
+    "w": 152,
+    "h": 152
+  },
+  {
+    "id": "enterprise",
+    "name": "Enterprise",
+    "file": "chibi/enterprise.png",
+    "w": 143,
+    "h": 150
+  },
+  {
+    "id": "hood",
+    "name": "Hood",
+    "file": "chibi/hood.png",
+    "w": 150,
+    "h": 146
+  },
+  {
+    "id": "warspite",
+    "name": "Warspite",
+    "file": "chibi/warspite.png",
+    "w": 142,
+    "h": 150
+  },
+  {
+    "id": "bismarck",
+    "name": "Bismarck",
+    "file": "chibi/bismarck.png",
+    "w": 152,
+    "h": 152
+  },
+  {
+    "id": "tirpitz",
+    "name": "Tirpitz",
+    "file": "chibi/tirpitz.png",
+    "w": 144,
+    "h": 150
+  },
+  {
+    "id": "shinano",
+    "name": "Shinano",
+    "file": "chibi/shinano.png",
+    "w": 150,
+    "h": 150
+  },
+  {
+    "id": "musashi",
+    "name": "Musashi",
+    "file": "chibi/musashi.png",
+    "w": 150,
+    "h": 139
+  },
+  {
+    "id": "formidable",
+    "name": "Formidable",
+    "file": "chibi/formidable.png",
+    "w": 138,
+    "h": 150
+  },
+  {
+    "id": "taihou",
+    "name": "Taihou",
+    "file": "chibi/taihou.png",
+    "w": 132,
+    "h": 152
+  },
+  {
+    "id": "illustrious",
+    "name": "Illustrious",
+    "file": "chibi/illustrious.png",
+    "w": 140,
+    "h": 150
+  },
+  {
+    "id": "saratoga",
+    "name": "Saratoga",
+    "file": "chibi/saratoga.png",
+    "w": 138,
+    "h": 149
+  },
+  {
+    "id": "essex",
+    "name": "Essex",
+    "file": "chibi/essex.png",
+    "w": 151,
+    "h": 145
+  },
+  {
+    "id": "newjersey",
+    "name": "New Jersey",
+    "file": "chibi/newjersey.png",
+    "w": 150,
+    "h": 148
+  }
+]
