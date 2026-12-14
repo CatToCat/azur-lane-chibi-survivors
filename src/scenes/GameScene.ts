@@ -45,6 +45,7 @@ export class GameScene extends Phaser.Scene {
   private starter!: Chibi;
   private stageId: StageId = 'solomon';
   private nextEmpAt = 16;
+  private nextRippleAt = 0;
   private shipProfile!: ShipProfile;
   private stats!: Stats;
   private hp = 100;
@@ -248,6 +249,12 @@ export class GameScene extends Phaser.Scene {
     g.generateTexture('px_gem', 16, 16);
     g.clear();
 
+    // water ripple for chibi footsteps
+    g.lineStyle(1.5, 0x4fd1ff, 0.5);
+    g.strokeEllipse(16, 8, 30, 14);
+    g.generateTexture('px_ripple', 32, 16);
+    g.clear();
+
     // spark
     g.fillStyle(0xffffff, 1);
     g.fillCircle(3, 3, 3);
@@ -445,6 +452,16 @@ export class GameScene extends Phaser.Scene {
     const scale = 96 / this.player.height;
     this.player.setScale(scale);
     this.feetBody(this.player, 26, 16);
+
+    // Idle breathing & gentle water buoyancy sway
+    this.tweens.add({
+      targets: this.player,
+      scaleY: scale * 0.96,
+      duration: 1100,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
 
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     this.playerBody.setCollideWorldBounds(true);
@@ -765,6 +782,16 @@ export class GameScene extends Phaser.Scene {
     const walking = vx !== 0 || vy !== 0;
     const bob = walking ? Math.sin(this.time.now / 90) * 0.08 : 0;
     this.playerShadow.setScale(1 - bob, 1 - bob);
+
+    if (walking) {
+      this.player.setRotation(vx * 0.08);
+      if (this.time.now > this.nextRippleAt) {
+        this.nextRippleAt = this.time.now + 180;
+        this.spawnWaterRipple(this.player.x, this.player.y - 4);
+      }
+    } else {
+      this.player.setRotation(0);
+    }
   }
 
   private tickFire(dt: number): void {
@@ -787,6 +814,7 @@ export class GameScene extends Phaser.Scene {
       this.spawnBullet(base + offset, wpn.type);
     }
     this.player.setFlipX(target.x < this.player.x);
+    this.playAttackRecoil(base);
 
     // Audio cue per weapon archetype
     switch (wpn.type) {
@@ -1532,6 +1560,36 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+
+  /** Chibi attack recoil spring */
+  private playAttackRecoil(angle: number): void {
+    const recoilDist = 7;
+    const rx = -Math.cos(angle) * recoilDist;
+    const ry = -Math.sin(angle) * recoilDist;
+
+    this.tweens.add({
+      targets: this.player,
+      x: this.player.x + rx,
+      y: this.player.y + ry,
+      duration: 45,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+    });
+  }
+
+  /** Footstep water ripple */
+  private spawnWaterRipple(x: number, y: number): void {
+    const rip = this.add.image(x, y, 'px_ripple').setDepth(9).setScale(0.6).setAlpha(0.65);
+    this.tweens.add({
+      targets: rip,
+      scaleX: 1.6,
+      scaleY: 1.3,
+      alpha: 0,
+      duration: 520,
+      ease: 'Cubic.easeOut',
+      onComplete: () => rip.destroy(),
+    });
+  }
 
   /** Mirror Sea EMP field discharge */
   private triggerEmpPulse(): void {
