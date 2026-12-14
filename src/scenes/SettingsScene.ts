@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { setAudioEnabled, sfx, unlockAudio } from '../game/audio';
 import { formatTime, getSave, patch, resetSave } from '../game/save';
 import { initLocale, t, type Locale } from '../game/strings';
-import { C, FONT, RENDER_SCALE, VIEW_H, VIEW_W } from '../game/types';
+import { C, FONT, VIEW_H, VIEW_W } from '../game/types';
 
 const PANEL = { x: 170, y: 106, w: 620, h: 340 };
 const ROW = { label: 200, controlRight: 760, y0: 148, step: 70 };
@@ -18,10 +18,6 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setZoom(RENDER_SCALE);
-    // Zoom keeps the scroll position fixed, so re-centre the view on the design
-    // area (0,0)-(VIEW_W,VIEW_H) instead of the top-left of the larger canvas.
-    this.cameras.main.centerOn(VIEW_W / 2, VIEW_H / 2);
     this.resetArmed = false;
     this.drawBackdrop();
     this.drawPanel();

@@ -8,7 +8,7 @@ import {
   saveSnapshot,
 } from '../game/save';
 import { t, type StringKey } from '../game/strings';
-import { C, FONT, RENDER_SCALE, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
+import { C, FONT, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
 const WORLD_W = 2600;
@@ -69,7 +69,6 @@ export class GameScene extends Phaser.Scene {
   private levelText!: Phaser.GameObjects.Text;
   private killText!: Phaser.GameObjects.Text;
   private lastHud = { hp: -1, level: -1, kills: -1 };
-  private uiRoot!: Phaser.GameObjects.Container;
   private overlay?: Phaser.GameObjects.Container;
   private pendingOptions: UpgradeDef[] = [];
 
@@ -135,9 +134,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
-    // The canvas renders at RENDER_SCALE x the design size; zooming the camera by
-    // the same factor keeps every layout constant in 960x540 units.
-    this.cameras.main.setZoom(RENDER_SCALE);
     this.makeTextures();
     this.buildWorld();
     this.buildPlayer();
@@ -304,12 +300,7 @@ export class GameScene extends Phaser.Scene {
   private buildHud(): void {
     const width = VIEW_W;
     const height = VIEW_H;
-
-    // UI lives in a container that is moved to the camera's top-left every frame
-    // instead of using scrollFactor 0: scrollFactor 0 also ignores the camera
-    // zoom, which breaks both the layout and pointer hit-testing.
-    const ui = this.add.container(0, 0).setDepth(1000);
-    this.uiRoot = ui;
+    const ui = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
 
     const panel = this.add
       .rectangle(16, 14, 286, 66, C.panel, 0.72)
@@ -346,12 +337,7 @@ export class GameScene extends Phaser.Scene {
     this.xpFill = this.add.rectangle(24, height - 18, 0, 8, C.xp).setOrigin(0, 0.5);
 
     ui.add([panel, this.levelText, hpBg, this.hpFill, this.hpText, this.timerText, this.killText, xpBg, this.xpFill]);
-  }
-
-  /** Pin the UI container to the top-left of the camera's view. */
-  private syncUiRoot(): void {
-    const view = this.cameras.main.worldView;
-    this.uiRoot.setPosition(view.x, view.y);
+    ui.setScrollFactor(0, 0, true);
   }
 
   private feetBody(sprite: Sprite, wPx: number, hPx: number): void {
@@ -367,8 +353,6 @@ export class GameScene extends Phaser.Scene {
   // =========================================================================
 
   update(_time: number, delta: number): void {
-    this.syncUiRoot();
-
     if (this.input.keyboard?.checkDown(this.keys.R, 200) && (this.dead || this.paused)) {
       this.scene.restart({ starterId: this.starter.id });
       return;
@@ -886,12 +870,15 @@ export class GameScene extends Phaser.Scene {
     const width = VIEW_W;
     const height = VIEW_H;
 
-    const overlay = this.add.container(0, 0);
+    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(2000);
     this.overlay = overlay;
-    this.uiRoot.add(overlay);
     this.pendingOptions = options;
 
-    const dim = this.add.rectangle(0, 0, width, height, 0x03060c, 0.72).setOrigin(0).setInteractive();
+    const dim = this.add
+      .rectangle(0, 0, width, height, 0x03060c, 0.72)
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setInteractive();
     overlay.add(dim);
 
     overlay.add(
@@ -920,10 +907,11 @@ export class GameScene extends Phaser.Scene {
       const cx = left + i * (cardW + gap) + cardW / 2;
       const cy = height / 2 + 30;
 
-      const card = this.add.container(cx, cy);
+      const card = this.add.container(cx, cy).setScrollFactor(0);
       const bg = this.add
         .rectangle(0, 0, cardW, 168, C.panel, 0.97)
         .setStrokeStyle(2, C.line)
+        .setScrollFactor(0)
         .setInteractive({ useHandCursor: true });
 
       const title = this.add
@@ -982,6 +970,7 @@ export class GameScene extends Phaser.Scene {
         .setOrigin(0.5)
     );
 
+    overlay.setScrollFactor(0, 0, true);
     overlay.setAlpha(0);
     this.tweens.add({ targets: overlay, alpha: 1, duration: 160 });
 
@@ -1033,9 +1022,12 @@ export class GameScene extends Phaser.Scene {
 
     const width = VIEW_W;
     const height = VIEW_H;
-    const overlay = this.add.container(0, 0);
-    this.uiRoot.add(overlay);
-    const dim = this.add.rectangle(0, 0, width, height, 0x03060c, 0.82).setOrigin(0).setInteractive();
+    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(3000);
+    const dim = this.add
+      .rectangle(0, 0, width, height, 0x03060c, 0.82)
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setInteractive();
     overlay.add(dim);
 
     overlay.add(
@@ -1080,6 +1072,7 @@ export class GameScene extends Phaser.Scene {
     const btn = this.add
       .rectangle(width / 2, height / 2 + 60, 220, 52, C.panelHi)
       .setStrokeStyle(2, C.cyan)
+      .setScrollFactor(0)
       .setInteractive({ useHandCursor: true });
     const btnText = this.add
       .text(width / 2, height / 2 + 60, t('retry'), {
@@ -1102,6 +1095,7 @@ export class GameScene extends Phaser.Scene {
         color: C.dim,
       })
       .setOrigin(0.5)
+      .setScrollFactor(0)
       .setInteractive({ useHandCursor: true });
     back.on('pointerdown', () => {
       sfx('ui');
@@ -1109,6 +1103,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     overlay.add([btn, btnText, back]);
+    overlay.setScrollFactor(0, 0, true);
   }
 
   /** Screen shake, respecting the user's setting. */
@@ -1142,8 +1137,9 @@ export class GameScene extends Phaser.Scene {
         color: '#ffd479',
       })
       .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(1500)
       .setShadow(0, 0, '#ff9a3c', 16, false, true);
-    this.uiRoot.add(banner);
 
     this.tweens.add({
       targets: banner,

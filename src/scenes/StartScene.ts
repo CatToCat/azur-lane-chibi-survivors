@@ -3,7 +3,7 @@ import manifest from '../data/chibis.json';
 import { sfx } from '../game/audio';
 import { formatTime, getSave, shipRecord } from '../game/save';
 import { t } from '../game/strings';
-import { C, FONT, RENDER_SCALE, VIEW_H, VIEW_W, type Chibi } from '../game/types';
+import { C, FONT, VIEW_H, VIEW_W, type Chibi } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
 
@@ -25,10 +25,6 @@ export class StartScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setZoom(RENDER_SCALE);
-    // Zoom keeps the scroll position fixed, so re-centre the view on the design
-    // area (0,0)-(VIEW_W,VIEW_H) instead of the top-left of the larger canvas.
-    this.cameras.main.centerOn(VIEW_W / 2, VIEW_H / 2);
     this.drawBackdrop();
     this.drawTitle();
 

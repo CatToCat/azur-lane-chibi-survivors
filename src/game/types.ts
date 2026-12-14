@@ -21,19 +21,9 @@ export interface Stats {
 
 export const FONT = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
 
-/**
- * Logical design size. Every layout constant in the scenes is expressed in these
- * units, so the camera renders the same 960x540 frame regardless of display size.
- */
+/** Design resolution (960x540, 16:9). All scenes layout on this grid. */
 export const VIEW_W = 960;
 export const VIEW_H = 540;
-
-/**
- * Internal render multiplier. The canvas backing store is `VIEW * RENDER_SCALE`
- * pixels and the camera zooms accordingly, which keeps text and sprites sharp on
- * high-DPI screens instead of upscaling a 960x540 canvas.
- */
-export const RENDER_SCALE = 2;
 
 
 /** Palette shared by both scenes (Azur Lane-ish deep blue + cyan accents). */

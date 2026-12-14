@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { initAudio, unlockAudio } from './game/audio';
 import { getSave } from './game/save';
 import { initLocale } from './game/strings';
-import { RENDER_SCALE, VIEW_H, VIEW_W } from './game/types';
+import { VIEW_H, VIEW_W } from './game/types';
 import { GameScene } from './scenes/GameScene';
 import { SettingsScene } from './scenes/SettingsScene';
 import { StartScene } from './scenes/StartScene';
@@ -23,7 +23,7 @@ const textFactory = Phaser.GameObjects.GameObjectFactory.prototype as unknown as
 };
 const baseText = textFactory.text;
 textFactory.text = function (x, y, content, style) {
-  return baseText.call(this, x, y, content, style).setResolution(RENDER_SCALE);
+  return baseText.call(this, x, y, content, style).setResolution(2);
 };
 
 const config: Phaser.Types.Core.GameConfig = {
@@ -33,14 +33,17 @@ const config: Phaser.Types.Core.GameConfig = {
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    // Backing-store size; the camera zooms by RENDER_SCALE so gameplay still
-    // lays out on a 960x540 grid.
-    width: VIEW_W * RENDER_SCALE,
-    height: VIEW_H * RENDER_SCALE,
+    width: VIEW_W,
+    height: VIEW_H,
   },
   physics: {
     default: 'arcade',
     arcade: { debug: false },
+  },
+  render: {
+    antialias: true,
+    antialiasGL: true,
+    roundPixels: true,
   },
   scene: [SettingsScene, StartScene, GameScene],
 };
