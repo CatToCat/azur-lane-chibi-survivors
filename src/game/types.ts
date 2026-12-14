@@ -17,6 +17,8 @@ export interface Stats {
   pierce: number;
   crit: number;
   regen: number;
+  splashRadius: number;
+  homing: boolean;
 }
 
 export const FONT = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';

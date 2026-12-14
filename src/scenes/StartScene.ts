@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import manifest from '../data/chibis.json';
 import { sfx } from '../game/audio';
 import { formatTime, getSave, shipRecord } from '../game/save';
+import { getShipProfile, HULL_INFO } from '../game/ships';
 import { t } from '../game/strings';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi } from '../game/types';
 
@@ -12,6 +13,7 @@ export class StartScene extends Phaser.Scene {
   private highlight?: Phaser.GameObjects.Rectangle;
   private hoverLabel!: Phaser.GameObjects.Text;
   private bestLabel!: Phaser.GameObjects.Text;
+  private classLabel!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Start');
@@ -86,6 +88,19 @@ export class StartScene extends Phaser.Scene {
         sfx('ui');
         this.sortie(c);
       });
+
+      // Small hull class tag in cell bottom-right
+      const prof = getShipProfile(c.id);
+      const info = HULL_INFO[prof.hull];
+      this.add
+        .text(x + cellW / 2 - padX - 4, y + cellH / 2 - padY - 2, prof.hull, {
+          fontFamily: FONT,
+          fontSize: '10px',
+          fontStyle: 'bold',
+          color: info.hex,
+        })
+        .setOrigin(1, 1)
+        .setAlpha(0.72);
     });
 
     const first = cellCenter(0);
@@ -100,8 +115,12 @@ export class StartScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    this.classLabel = this.add
+      .text(width / 2, 490, '', { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: C.cyanSoft })
+      .setOrigin(0.5);
+
     this.bestLabel = this.add
-      .text(width / 2, 492, '', { fontFamily: FONT, fontSize: '12px', color: C.dim })
+      .text(width / 2, 508, '', { fontFamily: FONT, fontSize: '11px', color: C.dim })
       .setOrigin(0.5);
 
     this.refreshSelectionLabel();
@@ -119,6 +138,14 @@ export class StartScene extends Phaser.Scene {
   }
 
   private refreshSelectionLabel(): void {
+    const prof = getShipProfile(this.selected.id);
+    const info = HULL_INFO[prof.hull];
+    const wpnKey = ('wpn' + prof.weapon.type.charAt(0).toUpperCase() + prof.weapon.type.slice(1)) as any;
+    const hullKey = ('hull' + prof.hull) as any;
+    this.classLabel
+      .setText(`${t(hullKey)}  ·  ${t(wpnKey)}`)
+      .setColor(info.hex);
+
     const rec = shipRecord(this.selected.id);
     this.bestLabel.setText(
       rec.runs > 0

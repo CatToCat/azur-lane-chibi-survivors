@@ -8,6 +8,7 @@ import {
   saveSnapshot,
 } from '../game/save';
 import { t, type StringKey } from '../game/strings';
+import { getShipProfile, HULL_INFO, type ShipProfile } from '../game/ships';
 import { C, FONT, VIEW_H, VIEW_W, type Chibi, type Stats } from '../game/types';
 
 const CHIBIS = manifest as Chibi[];
@@ -37,6 +38,7 @@ type ArchKey = keyof typeof ARCHETYPES;
 export class GameScene extends Phaser.Scene {
   // --- runtime state -------------------------------------------------------
   private starter!: Chibi;
+  private shipProfile!: ShipProfile;
   private stats!: Stats;
   private hp = 100;
   private level = 1;
@@ -67,6 +69,7 @@ export class GameScene extends Phaser.Scene {
   private xpFill!: Phaser.GameObjects.Rectangle;
   private timerText!: Phaser.GameObjects.Text;
   private levelText!: Phaser.GameObjects.Text;
+  private hullText!: Phaser.GameObjects.Text;
   private killText!: Phaser.GameObjects.Text;
   private lastHud = { hp: -1, level: -1, kills: -1 };
   private overlay?: Phaser.GameObjects.Container;
@@ -103,19 +106,24 @@ export class GameScene extends Phaser.Scene {
     this.pendingOptions = [];
     this.pendingLevelUps = 0;
 
+    this.shipProfile = getShipProfile(this.starter.id);
+    const wpn = this.shipProfile.weapon;
+
     this.stats = {
-      damage: 12,
-      rate: 580,
-      shots: 1,
-      speed: 235,
-      maxHp: 100,
+      damage: wpn.damage,
+      rate: wpn.rate,
+      shots: wpn.shots,
+      speed: this.shipProfile.speed,
+      maxHp: this.shipProfile.maxHp,
       magnet: 130,
-      pierce: 0,
+      pierce: wpn.pierce,
       crit: 0.05,
       regen: 0,
+      splashRadius: wpn.splashRadius ?? 0,
+      homing: !!wpn.homing,
     };
 
-    this.hp = 100;
+    this.hp = this.stats.maxHp;
     this.level = 1;
     this.xp = 0;
     this.xpNeed = 6;
@@ -203,6 +211,48 @@ export class GameScene extends Phaser.Scene {
     g.fillCircle(3, 3, 3);
     g.generateTexture('px_spark', 6, 6);
     g.clear();
+
+    // torpedo (cyan/blue pill with nose and bubble fins)
+    g.fillStyle(0x00e1ff, 1);
+    g.fillRoundedRect(0, 2, 22, 8, 4);
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(18, 6, 3);
+    g.fillStyle(0x0088cc, 0.8);
+    g.fillRect(2, 0, 4, 12);
+    g.generateTexture('px_torpedo', 24, 12);
+    g.clear();
+
+    // heavy shell (battleship golden explosive armor-piercer)
+    g.fillStyle(0xffb338, 1);
+    g.fillRoundedRect(0, 2, 22, 10, 4);
+    g.fillStyle(0xfff0aa, 1);
+    g.fillCircle(18, 7, 3);
+    g.fillStyle(0xff5522, 0.9);
+    g.fillRect(2, 1, 4, 12);
+    g.generateTexture('px_shell', 24, 14);
+    g.clear();
+
+    // carrier aircraft (mini fighter plane silhouette)
+    g.fillStyle(0xb28cff, 1);
+    // fuselage
+    g.fillRect(4, 8, 16, 6);
+    // wings
+    g.fillRect(10, 0, 5, 22);
+    // tail
+    g.fillRect(4, 4, 3, 14);
+    g.fillStyle(0xffffff, 0.95);
+    g.fillCircle(19, 11, 2);
+    g.generateTexture('px_plane', 24, 22);
+    g.clear();
+
+    // explosive splash blast ring
+    g.lineStyle(4, 0xff8b3d, 0.9);
+    g.strokeCircle(40, 40, 36);
+    g.fillStyle(0xffe279, 0.35);
+    g.fillCircle(40, 40, 28);
+    g.generateTexture('px_blast', 80, 80);
+    g.clear();
+
 
     // arena floor grid tile (64x64) - rendered as a TileSprite for silky-smooth
     // hardware scrolling without the line-flicker of raw Graphics lines.
@@ -326,20 +376,31 @@ export class GameScene extends Phaser.Scene {
     const ui = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
 
     const panel = this.add
-      .rectangle(16, 14, 286, 66, C.panel, 0.72)
+      .rectangle(16, 12, 290, 72, C.panel, 0.8)
       .setOrigin(0, 0)
       .setStrokeStyle(1, C.line, 0.9);
 
-    this.levelText = this.add.text(26, 20, '', {
+    this.levelText = this.add.text(26, 17, '', {
       fontFamily: FONT,
       fontSize: '13px',
       color: C.cyanSoft,
     });
 
-    const hpBg = this.add.rectangle(26, 44, 206, 12, 0x0a2233).setOrigin(0, 0.5);
-    this.hpFill = this.add.rectangle(26, 44, 206, 12, C.danger).setOrigin(0, 0.5);
+    const info = HULL_INFO[this.shipProfile.hull];
+    const wpnKey = ('wpn' + this.shipProfile.weapon.type.charAt(0).toUpperCase() + this.shipProfile.weapon.type.slice(1)) as any;
+    const hullKey = ('hull' + this.shipProfile.hull) as any;
+
+    this.hullText = this.add.text(
+      26,
+      32,
+      `${t(hullKey)}  [${t(wpnKey)}]`,
+      { fontFamily: FONT, fontSize: '11px', fontStyle: 'bold', color: info.hex }
+    );
+
+    const hpBg = this.add.rectangle(26, 54, 206, 12, 0x0a2233).setOrigin(0, 0.5);
+    this.hpFill = this.add.rectangle(26, 54, 206, 12, C.danger).setOrigin(0, 0.5);
     this.hpText = this.add
-      .text(26, 54, '', { fontFamily: FONT, fontSize: '11px', color: C.dim })
+      .text(26, 64, '', { fontFamily: FONT, fontSize: '11px', color: C.dim })
       .setOrigin(0, 0);
 
     this.timerText = this.add
@@ -407,6 +468,7 @@ export class GameScene extends Phaser.Scene {
     ui.add([
       panel,
       this.levelText,
+      this.hullText,
       hpBg,
       this.hpFill,
       this.hpText,
@@ -498,7 +560,8 @@ export class GameScene extends Phaser.Scene {
     this.fireTimer -= dt * 1000;
     if (this.fireTimer > 0) return;
 
-    const target = this.nearestEnemy(480);
+    const wpn = this.shipProfile.weapon;
+    const target = this.nearestEnemy(wpn.range);
     if (!target) {
       this.fireTimer = 80;
       return;
@@ -506,25 +569,74 @@ export class GameScene extends Phaser.Scene {
     this.fireTimer = this.stats.rate;
 
     const base = Phaser.Math.Angle.Between(this.player.x, this.player.y - 40, target.x, target.y - 20);
-    const spread = 0.16;
+    const spread = wpn.spread;
+
     for (let i = 0; i < this.stats.shots; i++) {
       const offset = (i - (this.stats.shots - 1) / 2) * spread;
-      this.spawnBullet(base + offset);
+      this.spawnBullet(base + offset, wpn.type);
     }
     this.player.setFlipX(target.x < this.player.x);
-    sfx('shoot');
+
+    // Audio cue per weapon archetype
+    switch (wpn.type) {
+      case 'torpedo':
+        sfx('shoot_torpedo');
+        break;
+      case 'salvo':
+        sfx('shoot_shell');
+        this.shake(90, 0.006);
+        break;
+      case 'planes':
+        sfx('shoot_plane');
+        break;
+      case 'rapid':
+      default:
+        sfx('shoot');
+        break;
+    }
   }
 
-  private spawnBullet(angle: number): void {
-    const b = this.bullets.get(this.player.x, this.player.y - 44, 'px_bullet') as Sprite | null;
+  private spawnBullet(angle: number, type: string): void {
+    let texture = 'px_bullet';
+    let ttl = 0.95;
+    let scale = 1.3;
+    let blend = Phaser.BlendModes.ADD;
+
+    if (type === 'torpedo') {
+      texture = 'px_torpedo';
+      ttl = 1.2;
+      scale = 1.25;
+      blend = Phaser.BlendModes.NORMAL;
+    } else if (type === 'salvo') {
+      texture = 'px_shell';
+      ttl = 1.1;
+      scale = 1.35;
+      blend = Phaser.BlendModes.NORMAL;
+    } else if (type === 'planes') {
+      texture = 'px_plane';
+      ttl = 2.4;
+      scale = 1.15;
+      blend = Phaser.BlendModes.NORMAL;
+    }
+
+    const b = this.bullets.get(this.player.x, this.player.y - 44, texture) as Sprite | null;
     if (!b) return;
+    b.setTexture(texture);
     b.enableBody(true, this.player.x, this.player.y - 44, true, true);
-    b.setDepth(25).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3);
-    const body = b.body as Phaser.Physics.Arcade.Body;
-    body.setAllowGravity(false);
-    body.setVelocity(Math.cos(angle) * 660, Math.sin(angle) * 660);
-    b.setData('ttl', 0.95);
+    b.setDepth(25).setBlendMode(blend).setScale(scale);
+
+    const bBody = b.body as Phaser.Physics.Arcade.Body;
+    bBody.setAllowGravity(false);
+
+    const spd = this.shipProfile.weapon.speed;
+    bBody.setVelocity(Math.cos(angle) * spd, Math.sin(angle) * spd);
+
+    b.setData('ttl', ttl);
     b.setData('hits', 0);
+    b.setData('type', type);
+    b.setData('speed', spd);
+    b.setData('homing', this.stats.homing);
+    b.setData('splashRadius', this.stats.splashRadius);
     b.setRotation(angle);
   }
 
@@ -742,15 +854,50 @@ export class GameScene extends Phaser.Scene {
     const hits = (b.getData('hits') as number) ?? 0;
     const crit = Math.random() < this.stats.crit;
     const dmg = this.stats.damage * (crit ? 2 : 1);
+    const splash = (b.getData('splashRadius') as number) ?? 0;
 
-    this.damageEnemy(e, dmg);
-    this.sparks.emitParticleAt(b.x, b.y, crit ? 8 : 4);
-    sfx('hit');
+    if (splash > 0) {
+      this.explodeAt(b.x, b.y, splash, dmg);
+    } else {
+      this.damageEnemy(e, dmg);
+      this.sparks.emitParticleAt(b.x, b.y, crit ? 8 : 4);
+      sfx('hit');
+    }
 
     if (hits >= this.stats.pierce) {
       b.disableBody(true, true);
     } else {
       b.setData('hits', hits + 1);
+    }
+  }
+
+  /** Battleship explosive blast: damages all targets in radius with falloff. */
+  private explodeAt(x: number, y: number, radius: number, maxDmg: number): void {
+    sfx('explosion');
+    this.shake(120, 0.008);
+
+    // Shockwave sprite
+    const blast = this.add.image(x, y, 'px_blast').setDepth(26).setScale(0.2);
+    this.tweens.add({
+      targets: blast,
+      scale: (radius * 2) / 80,
+      alpha: 0,
+      duration: 260,
+      ease: 'Cubic.easeOut',
+      onComplete: () => blast.destroy(),
+    });
+
+    this.sparks.emitParticleAt(x, y, 16);
+
+    const r2 = radius * radius;
+    for (const obj of this.enemies.getChildren()) {
+      const e = obj as Sprite;
+      if (!e.active) continue;
+      const d2 = Phaser.Math.Distance.Squared(x, y, e.x, e.y - 20);
+      if (d2 <= r2) {
+        const falloff = 1 - Math.sqrt(d2) / radius * 0.45;
+        this.damageEnemy(e, Math.max(1, maxDmg * falloff));
+      }
     }
   }
 

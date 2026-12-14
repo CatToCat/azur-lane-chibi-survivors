@@ -8,6 +8,10 @@
 
 export type Sfx =
   | 'shoot'
+  | 'shoot_torpedo'
+  | 'shoot_shell'
+  | 'shoot_plane'
+  | 'explosion'
   | 'hit'
   | 'kill'
   | 'pickup'
@@ -155,6 +159,26 @@ export function sfx(name: Sfx): void {
     case 'shoot':
       tone(c, 'triangle', 760, 320, 0.06, 0.09);
       noise(c, 0.03, 2600, 0.03);
+      break;
+
+    case 'shoot_torpedo':
+      tone(c, 'sine', 340, 180, 0.12, 0.11);
+      noise(c, 0.09, 600, 0.08);
+      break;
+
+    case 'shoot_shell':
+      tone(c, 'sawtooth', 190, 45, 0.28, 0.18);
+      noise(c, 0.22, 280, 0.16);
+      break;
+
+    case 'shoot_plane':
+      tone(c, 'triangle', 480, 680, 0.16, 0.08);
+      tone(c, 'sine', 240, 380, 0.2, 0.06);
+      break;
+
+    case 'explosion':
+      noise(c, 0.32, 260, 0.22);
+      tone(c, 'sine', 160, 40, 0.3, 0.18);
       break;
 
     case 'hit':
