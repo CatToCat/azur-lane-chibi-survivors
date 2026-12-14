@@ -25,6 +25,8 @@ interface UpgradeDef {
   max: number;
   /** repeatable cards have no cap and show a plain stack counter */
   repeatable?: boolean;
+  /** ultimate weapon evolution card with gold border */
+  evolution?: boolean;
   apply: () => void;
 }
 
@@ -64,6 +66,8 @@ export class GameScene extends Phaser.Scene {
   private gems!: Group;
   private triggeredEvents = new Set<number>();
   private hitStopActive = false;
+  private aegisReady = true;
+  private aegisTimer = 0;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
@@ -103,6 +107,8 @@ export class GameScene extends Phaser.Scene {
     this.toastContainer = undefined;
     this.triggeredEvents = new Set<number>();
     this.hitStopActive = false;
+    this.aegisReady = true;
+    this.aegisTimer = 0;
     this.fireTimer = 0;
     this.spawnTimer = 0;
     this.spawnInterval = 0.85;
@@ -127,6 +133,10 @@ export class GameScene extends Phaser.Scene {
       regen: 0,
       splashRadius: wpn.splashRadius ?? 0,
       homing: !!wpn.homing,
+      evasion: 0,
+      xpBonus: 1.0,
+      hasAegis: false,
+      isEvolved: false,
     };
 
     this.hp = this.stats.maxHp;
@@ -568,6 +578,14 @@ export class GameScene extends Phaser.Scene {
     this.tickBossPatterns(dt);
     this.tickGems();
     this.tickRegen(dt);
+    if (this.stats.hasAegis && !this.aegisReady) {
+      this.aegisTimer += dt;
+      if (this.aegisTimer >= 25) {
+        this.aegisReady = true;
+        this.aegisTimer = 0;
+        this.showToast('AEGIS READY');
+      }
+    }
     this.tickHud();
 
     this.snapTimer += dt;
@@ -1169,6 +1187,8 @@ export class GameScene extends Phaser.Scene {
         this.time.delayedCall(70, () => {
           if (!this.paused && !this.dead) this.physics.resume();
           this.hitStopActive = false;
+    this.aegisReady = true;
+    this.aegisTimer = 0;
         });
       }
     }
@@ -1235,6 +1255,25 @@ export class GameScene extends Phaser.Scene {
 
   private onContactDamage(dmg: number): void {
     if (this.time.now < this.invulnUntil || this.dead) return;
+
+    // Emergency Evasion roll
+    if (this.stats.evasion > 0 && Math.random() < this.stats.evasion) {
+      this.spawnDamageNumber(this.player.x, this.player.y - 40, 0, false);
+      sfx('shoot');
+      return;
+    }
+
+    // Aegis barrier block
+    if (this.stats.hasAegis && this.aegisReady) {
+      this.aegisReady = false;
+      this.aegisTimer = 0;
+      this.invulnUntil = this.time.now + 600;
+      this.shake(90, 0.006);
+      sfx('explosion');
+      this.showToast('AEGIS ABSORBED HIT');
+      return;
+    }
+
     this.hp -= dmg;
     this.invulnUntil = this.time.now + 850;
     this.shake(120, 0.008);
@@ -1258,7 +1297,7 @@ export class GameScene extends Phaser.Scene {
 
   private collectGem(g: Sprite): void {
     if (!g.active) return;
-    this.xp += (g.getData('value') as number) ?? 1;
+    this.xp += Math.round(((g.getData('value') as number) ?? 1) * this.stats.xpBonus);
     g.disableBody(true, true);
     sfx('pickup');
     while (this.xp >= this.xpNeed) {
@@ -1435,25 +1474,27 @@ export class GameScene extends Phaser.Scene {
 
   private upgradePool(): UpgradeDef[] {
     const pick = (id: string) => this.taken.get(id) ?? 0;
+    const hull = this.shipProfile.hull;
 
-    return [
+    const list: UpgradeDef[] = [
+      // --- Universal Passives ---
       {
         id: 'dmg',
-        max: 6,
+        max: 5,
         apply: () => {
           this.stats.damage *= 1.25;
         },
       },
       {
         id: 'rate',
-        max: 6,
+        max: 5,
         apply: () => {
-          this.stats.rate = Math.max(140, this.stats.rate * 0.82);
+          this.stats.rate = Math.max(120, this.stats.rate * 0.82);
         },
       },
       {
         id: 'shots',
-        max: 4,
+        max: 3,
         apply: () => {
           this.stats.shots += 1;
         },
@@ -1491,7 +1532,7 @@ export class GameScene extends Phaser.Scene {
         id: 'crit',
         max: 4,
         apply: () => {
-          this.stats.crit = Math.min(0.7, this.stats.crit + 0.1);
+          this.stats.crit = Math.min(0.75, this.stats.crit + 0.1);
         },
       },
       {
@@ -1501,7 +1542,126 @@ export class GameScene extends Phaser.Scene {
           this.stats.regen += 0.8;
         },
       },
-    ].filter((u) => pick(u.id) < u.max);
+      {
+        id: 'evasion',
+        max: 3,
+        apply: () => {
+          this.stats.evasion = Math.min(0.45, this.stats.evasion + 0.15);
+        },
+      },
+      {
+        id: 'clover',
+        max: 2,
+        apply: () => {
+          this.stats.xpBonus += 0.35;
+        },
+      },
+      {
+        id: 'shield',
+        max: 1,
+        apply: () => {
+          this.stats.hasAegis = true;
+          this.aegisReady = true;
+        },
+      },
+    ];
+
+    // --- Hull Class Specific Passives ---
+    if (hull === 'DD') {
+      list.push({
+        id: 'oxytorp',
+        max: 3,
+        apply: () => {
+          this.stats.damage *= 1.4;
+          this.shipProfile.weapon.speed *= 1.25;
+        },
+      });
+      // DD Evolution: 5 Rainbow Torpedoes
+      if (pick('oxytorp') >= 1 && pick('shots') >= 1) {
+        list.push({
+          id: 'evo_torp',
+          max: 1,
+          evolution: true,
+          apply: () => {
+            this.stats.isEvolved = true;
+            this.stats.shots = 5;
+            this.stats.damage *= 1.7;
+            this.stats.pierce += 2;
+          },
+        });
+      }
+    } else if (hull === 'CL') {
+      list.push({
+        id: 'highangle',
+        max: 3,
+        apply: () => {
+          this.stats.pierce += 2;
+          this.stats.rate = Math.max(100, this.stats.rate * 0.8);
+        },
+      });
+      // CL Evolution: High-frequency beam array
+      if (pick('highangle') >= 1 && pick('rate') >= 2) {
+        list.push({
+          id: 'evo_rapid',
+          max: 1,
+          evolution: true,
+          apply: () => {
+            this.stats.isEvolved = true;
+            this.stats.rate = 120;
+            this.stats.pierce += 5;
+            this.stats.damage *= 1.5;
+          },
+        });
+      }
+    } else if (hull === 'BB') {
+      list.push({
+        id: 'heavyshell',
+        max: 3,
+        apply: () => {
+          this.stats.splashRadius += 35;
+          this.stats.damage *= 1.35;
+        },
+      });
+      // BB Evolution: Cataclysm Battery (Massive blast)
+      if (pick('heavyshell') >= 1 && pick('dmg') >= 2) {
+        list.push({
+          id: 'evo_salvo',
+          max: 1,
+          evolution: true,
+          apply: () => {
+            this.stats.isEvolved = true;
+            this.stats.splashRadius = 140;
+            this.stats.damage *= 2.2;
+            this.stats.shots += 1;
+          },
+        });
+      }
+    } else if (hull === 'CV') {
+      list.push({
+        id: 'airwing',
+        max: 3,
+        apply: () => {
+          this.stats.shots += 2;
+          this.shipProfile.weapon.speed *= 1.25;
+        },
+      });
+      // CV Evolution: Hellcat Combined Strike Wing
+      if (pick('airwing') >= 1 && pick('shots') >= 1) {
+        list.push({
+          id: 'evo_planes',
+          max: 1,
+          evolution: true,
+          apply: () => {
+            this.stats.isEvolved = true;
+            this.stats.shots += 2;
+            this.stats.damage *= 1.6;
+            this.stats.rate = Math.max(500, this.stats.rate * 0.7);
+          },
+        });
+      }
+    }
+
+    return list.filter((u) => pick(u.id) < u.max);
   }
 
   /** Repeatable cards that never run out, used once the normal pool is maxed. */
@@ -1593,17 +1753,22 @@ export class GameScene extends Phaser.Scene {
       const cy = height / 2 + 30;
 
       const card = this.add.container(cx, cy).setScrollFactor(0);
+      const isEvo = !!u.evolution;
+      const borderCol = isEvo ? 0xffd479 : C.line;
+      const titleCol = isEvo ? C.gold : C.cyanSoft;
+
       const bg = this.add
-        .rectangle(0, 0, cardW, 168, C.panel, 0.97)
-        .setStrokeStyle(2, C.line)
+        .rectangle(0, 0, cardW, 168, isEvo ? 0x1f1a10 : C.panel, 0.97)
+        .setStrokeStyle(isEvo ? 3 : 2, borderCol)
         .setScrollFactor(0)
         .setInteractive({ useHandCursor: true });
 
       const title = this.add
         .text(0, -48, t(`upg.${u.id}.name` as StringKey), {
           fontFamily: FONT,
-          fontSize: '21px',
-          color: C.cyanSoft,
+          fontSize: isEvo ? '17px' : '20px',
+          fontStyle: isEvo ? 'bold' : 'normal',
+          color: titleCol,
         })
         .setOrigin(0.5);
       const desc = this.add
@@ -1633,13 +1798,13 @@ export class GameScene extends Phaser.Scene {
       overlay.add(card);
 
       bg.on('pointerover', () => {
-        bg.setStrokeStyle(2, C.cyan);
-        bg.setFillStyle(C.panelHi, 1);
+        bg.setStrokeStyle(isEvo ? 3 : 2, isEvo ? 0xffea78 : C.cyan);
+        bg.setFillStyle(isEvo ? 0x362c14 : C.panelHi, 1);
         card.setScale(1.04);
       });
       bg.on('pointerout', () => {
-        bg.setStrokeStyle(2, C.line);
-        bg.setFillStyle(C.panel, 0.97);
+        bg.setStrokeStyle(isEvo ? 3 : 2, borderCol);
+        bg.setFillStyle(isEvo ? 0x1f1a10 : C.panel, 0.97);
         card.setScale(1);
       });
       bg.on('pointerdown', () => this.chooseUpgrade(u));

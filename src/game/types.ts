@@ -19,6 +19,10 @@ export interface Stats {
   regen: number;
   splashRadius: number;
   homing: boolean;
+  evasion: number; // 0 to 1
+  xpBonus: number; // multiplier e.g. 1.0 to 2.0
+  hasAegis: boolean;
+  isEvolved: boolean;
 }
 
 export const FONT = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
