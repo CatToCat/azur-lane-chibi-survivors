@@ -34,6 +34,14 @@ const EN = {
 
   hudStats: 'Lv.{level}   DMG {dmg}   RATE {rate}/s',
   hudKills: 'Kills {kills}',
+  hudPause: 'Pause',
+  hudSave: 'Save',
+  savedToast: 'PROGRESS SAVED',
+  pausedTitle: 'PAUSED',
+  pausedSubtitle: 'Sortie in progress · select an action',
+  resume: 'Resume  (Esc)',
+  saveProgress: 'Save progress',
+  saveAndExit: 'Save & Exit',
   level: 'LEVEL {level}',
   bossDown: 'FLAGSHIP DOWN',
 
@@ -101,6 +109,14 @@ const ZH: Record<StringKey, string> = {
 
   hudStats: 'Lv.{level}   伤害 {dmg}   射速 {rate}/s',
   hudKills: '击破 {kills}',
+  hudPause: '暂停',
+  hudSave: '存档',
+  savedToast: '进度已保存',
+  pausedTitle: '游戏暂停',
+  pausedSubtitle: '作战进行中 · 请选择操作',
+  resume: '继续战斗  (Esc)',
+  saveProgress: '保存进度',
+  saveAndExit: '保存并退出',
   level: 'LEVEL {level}',
   bossDown: '旗舰击破',
 

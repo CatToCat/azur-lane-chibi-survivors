@@ -148,8 +148,8 @@ Do not commit extracted `.skel`/`.atlas` files.
 - [ ] Touch controls: virtual stick + auto-aim only (the genre already works
       with one stick).
 - [x] Settings screen: language (auto / en / zh), screen shake, records, reset.
-- [ ] Pause menu (Esc) reusing the settings panel, damage-number toggle,
-      remappable keys.
+- [x] In-game pause menu (Esc / P / HUD button) with resume, save progress, and save & exit.
+- [x] Manual save button on the HUD with floating toast confirmation.
 - [ ] Damage numbers and hit-stop on boss kills.
 - [ ] i18n completion; all UI strings through `src/game/strings.ts`.
       (Copy is already centralised; remaining work is new content.)

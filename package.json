@@ -1,7 +1,7 @@
 {
   "name": "azur-lane-chibi-survivors",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "description": "Survivor-like roguelite starring Azur Lane chibi sprites (Phaser 4 + TypeScript).",
   "scripts": {

@@ -38,12 +38,15 @@ const config: Phaser.Types.Core.GameConfig = {
   },
   physics: {
     default: 'arcade',
-    arcade: { debug: false },
+    arcade: {
+      debug: false,
+      fixedStep: false,
+    },
   },
   render: {
     antialias: true,
     antialiasGL: true,
-    roundPixels: true,
+    roundPixels: false,
   },
   scene: [SettingsScene, StartScene, GameScene],
 };

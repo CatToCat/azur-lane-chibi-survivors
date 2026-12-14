@@ -71,6 +71,8 @@ export class GameScene extends Phaser.Scene {
   private lastHud = { hp: -1, level: -1, kills: -1 };
   private overlay?: Phaser.GameObjects.Container;
   private pendingOptions: UpgradeDef[] = [];
+  private isPauseMenuOpen = false;
+  private toastContainer?: Phaser.GameObjects.Container;
 
   private fireTimer = 0;
   private spawnTimer = 0;
@@ -90,6 +92,8 @@ export class GameScene extends Phaser.Scene {
     this.paused = false;
     this.dead = false;
     this.invulnUntil = 0;
+    this.isPauseMenuOpen = false;
+    this.toastContainer = undefined;
     this.fireTimer = 0;
     this.spawnTimer = 0;
     this.spawnInterval = 0.85;
@@ -142,8 +146,17 @@ export class GameScene extends Phaser.Scene {
     this.bindCollisions();
 
     this.keys = this.input.keyboard!.addKeys(
-      'W,A,S,D,UP,LEFT,DOWN,RIGHT,R,ONE,TWO,THREE'
+      'W,A,S,D,UP,LEFT,DOWN,RIGHT,R,ONE,TWO,THREE,ESC,P'
     ) as Record<string, Phaser.Input.Keyboard.Key>;
+
+    // Keep shadow & ally ring locked to player position AFTER physics steps,
+    // eliminating the 1-frame displacement lag when moving.
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, () => {
+      if (this.player && this.playerShadow && this.playerRing) {
+        this.playerShadow.setPosition(this.player.x, this.player.y - 4);
+        this.playerRing.setPosition(this.player.x, this.player.y - 2);
+      }
+    });
 
     this.cameras.main.fadeIn(300, 5, 8, 15);
 
@@ -191,6 +204,15 @@ export class GameScene extends Phaser.Scene {
     g.generateTexture('px_spark', 6, 6);
     g.clear();
 
+    // arena floor grid tile (64x64) - rendered as a TileSprite for silky-smooth
+    // hardware scrolling without the line-flicker of raw Graphics lines.
+    g.fillStyle(0x071120, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.lineStyle(1, 0x123350, 0.65);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('px_floor_tile', 64, 64);
+    g.clear();
+
     // hostile marker ring (under enemy feet)
     g.lineStyle(3, 0xff5d6c, 0.85);
     g.strokeEllipse(24, 10, 44, 18);
@@ -216,14 +238,12 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H);
     this.cameras.main.setBackgroundColor(C.bg);
 
-    const ground = this.add.graphics().setDepth(0);
-    ground.fillStyle(0x071120, 1);
-    ground.fillRect(0, 0, WORLD_W, WORLD_H);
+    // Smooth hardware-tiled grid floor
+    this.add
+      .tileSprite(WORLD_W / 2, WORLD_H / 2, WORLD_W, WORLD_H, 'px_floor_tile')
+      .setDepth(0);
 
-    // grid
-    ground.lineStyle(1, 0x123350, 0.55);
-    for (let x = 0; x <= WORLD_W; x += 64) ground.lineBetween(x, 0, x, WORLD_H);
-    for (let y = 0; y <= WORLD_H; y += 64) ground.lineBetween(0, y, WORLD_W, y);
+    const ground = this.add.graphics().setDepth(1);
 
     // arena border glow
     ground.lineStyle(3, C.cyan, 0.35);
@@ -259,7 +279,10 @@ export class GameScene extends Phaser.Scene {
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     this.playerBody.setCollideWorldBounds(true);
 
-    this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+    // Lock the camera directly to the player (lerp 1, roundPixels false).
+    // The player stays dead-center in the screen, eliminating all camera jitter,
+    // rubber-banding and motion sickness.
+    this.cameras.main.startFollow(this.player, false, 1, 1);
   }
 
   private buildGroups(): void {
@@ -330,13 +353,72 @@ export class GameScene extends Phaser.Scene {
       .setShadow(0, 0, '#4fd1ff', 12, false, true);
 
     this.killText = this.add
-      .text(width - 24, 24, '', { fontFamily: FONT, fontSize: '14px', color: C.gold })
+      .text(width - 184, 24, '', { fontFamily: FONT, fontSize: '14px', color: C.gold })
       .setOrigin(1, 0);
+
+    // Save button
+    const saveBtn = this.add
+      .rectangle(width - 122, 33, 72, 28, C.panel, 0.85)
+      .setStrokeStyle(1, C.line)
+      .setScrollFactor(0)
+      .setInteractive({ useHandCursor: true });
+    const saveLabel = this.add
+      .text(width - 122, 33, `💾 ${t('hudSave')}`, { fontFamily: FONT, fontSize: '12px', color: C.cyanSoft })
+      .setOrigin(0.5);
+    saveBtn.on('pointerover', () => {
+      saveBtn.setStrokeStyle(1, C.cyan);
+      saveBtn.setFillStyle(C.panelHi, 1);
+    });
+    saveBtn.on('pointerout', () => {
+      saveBtn.setStrokeStyle(1, C.line);
+      saveBtn.setFillStyle(C.panel, 0.85);
+    });
+    saveBtn.on('pointerdown', () => {
+      sfx('ui');
+      this.writeSnapshot();
+      this.showToast(t('savedToast'));
+    });
+
+    // Pause button
+    const pauseBtn = this.add
+      .rectangle(width - 44, 33, 72, 28, C.panel, 0.85)
+      .setStrokeStyle(1, C.line)
+      .setScrollFactor(0)
+      .setInteractive({ useHandCursor: true });
+    const pauseLabel = this.add
+      .text(width - 44, 33, `⏸ ${t('hudPause')}`, { fontFamily: FONT, fontSize: '12px', color: '#eaf7ff' })
+      .setOrigin(0.5);
+    pauseBtn.on('pointerover', () => {
+      pauseBtn.setStrokeStyle(1, C.cyan);
+      pauseBtn.setFillStyle(C.panelHi, 1);
+    });
+    pauseBtn.on('pointerout', () => {
+      pauseBtn.setStrokeStyle(1, C.line);
+      pauseBtn.setFillStyle(C.panel, 0.85);
+    });
+    pauseBtn.on('pointerdown', () => {
+      sfx('ui');
+      this.openPauseMenu();
+    });
 
     const xpBg = this.add.rectangle(24, height - 18, width - 48, 8, 0x0a2233).setOrigin(0, 0.5);
     this.xpFill = this.add.rectangle(24, height - 18, 0, 8, C.xp).setOrigin(0, 0.5);
 
-    ui.add([panel, this.levelText, hpBg, this.hpFill, this.hpText, this.timerText, this.killText, xpBg, this.xpFill]);
+    ui.add([
+      panel,
+      this.levelText,
+      hpBg,
+      this.hpFill,
+      this.hpText,
+      this.timerText,
+      this.killText,
+      saveBtn,
+      saveLabel,
+      pauseBtn,
+      pauseLabel,
+      xpBg,
+      this.xpFill,
+    ]);
     ui.setScrollFactor(0, 0, true);
   }
 
@@ -355,6 +437,17 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     if (this.input.keyboard?.checkDown(this.keys.R, 200) && (this.dead || this.paused)) {
       this.scene.restart({ starterId: this.starter.id });
+      return;
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.ESC) || Phaser.Input.Keyboard.JustDown(this.keys.P)) {
+      if (!this.dead) {
+        if (this.isPauseMenuOpen) {
+          this.closePauseMenu();
+        } else if (!this.paused) {
+          this.openPauseMenu();
+        }
+      }
       return;
     }
     if (this.paused && this.pendingOptions.length > 0) {
@@ -398,9 +491,7 @@ export class GameScene extends Phaser.Scene {
     // chibi bob while walking (visual only: squash the shadow, never the body)
     const walking = vx !== 0 || vy !== 0;
     const bob = walking ? Math.sin(this.time.now / 90) * 0.08 : 0;
-    this.playerShadow.setPosition(this.player.x, this.player.y - 4);
     this.playerShadow.setScale(1 - bob, 1 - bob);
-    this.playerRing.setPosition(this.player.x, this.player.y - 2);
   }
 
   private tickFire(dt: number): void {
@@ -744,6 +835,161 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+
+  // =========================================================================
+  // pause menu & toast
+  // =========================================================================
+
+  private openPauseMenu(): void {
+    if (this.paused || this.dead) return;
+    this.paused = true;
+    this.isPauseMenuOpen = true;
+    this.physics.pause();
+    this.writeSnapshot();
+
+    const width = VIEW_W;
+    const height = VIEW_H;
+
+    const overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(2600);
+    this.overlay = overlay;
+
+    const dim = this.add
+      .rectangle(0, 0, width, height, 0x03060c, 0.76)
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setInteractive();
+    overlay.add(dim);
+
+    const panelW = 380;
+    const panelH = 310;
+    const panel = this.add
+      .rectangle(width / 2, height / 2, panelW, panelH, C.panel, 0.96)
+      .setStrokeStyle(2, C.cyan)
+      .setScrollFactor(0);
+    overlay.add(panel);
+
+    const title = this.add
+      .text(width / 2, height / 2 - 110, t('pausedTitle'), {
+        fontFamily: FONT,
+        fontSize: '28px',
+        fontStyle: 'bold',
+        color: '#eaf7ff',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setShadow(0, 0, '#4fd1ff', 14, false, true);
+
+    const sub = this.add
+      .text(width / 2, height / 2 - 76, t('runStats', { time: formatTime(this.elapsed), kills: this.kills, level: this.level }), {
+        fontFamily: FONT,
+        fontSize: '13px',
+        color: C.dim,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0);
+    overlay.add([title, sub]);
+
+    const makeBtn = (y: number, labelText: string, onClick: (btnText: Phaser.GameObjects.Text) => void) => {
+      const box = this.add
+        .rectangle(width / 2, y, 280, 42, C.panelHi, 0.9)
+        .setStrokeStyle(1, C.line)
+        .setScrollFactor(0)
+        .setInteractive({ useHandCursor: true });
+      const txt = this.add
+        .text(width / 2, y, labelText, { fontFamily: FONT, fontSize: '15px', color: '#eaf7ff' })
+        .setOrigin(0.5)
+        .setScrollFactor(0);
+
+      box.on('pointerover', () => {
+        box.setStrokeStyle(1, C.cyan);
+        box.setFillStyle(0x1d4666, 1);
+        txt.setColor('#ffffff');
+      });
+      box.on('pointerout', () => {
+        box.setStrokeStyle(1, C.line);
+        box.setFillStyle(C.panelHi, 0.9);
+        txt.setColor('#eaf7ff');
+      });
+      box.on('pointerdown', () => onClick(txt));
+      overlay.add([box, txt]);
+    };
+
+    // Button 1: Resume
+    makeBtn(height / 2 - 24, t('resume'), () => {
+      sfx('ui');
+      this.closePauseMenu();
+    });
+
+    // Button 2: Save Progress
+    makeBtn(height / 2 + 30, t('saveProgress'), (btnText) => {
+      sfx('ui');
+      this.writeSnapshot();
+      btnText.setText(`✓  ${t('savedToast')}`).setColor(C.gold);
+      this.showToast(t('savedToast'));
+    });
+
+    // Button 3: Save & Exit to Roster
+    makeBtn(height / 2 + 84, t('saveAndExit'), () => {
+      sfx('ui');
+      this.writeSnapshot();
+      this.cameras.main.fadeOut(200, 5, 8, 15);
+      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+        this.scene.start('Start');
+      });
+    });
+
+    overlay.setScrollFactor(0, 0, true);
+    overlay.setAlpha(0);
+    this.tweens.add({ targets: overlay, alpha: 1, duration: 140 });
+  }
+
+  private closePauseMenu(): void {
+    if (!this.isPauseMenuOpen || !this.overlay) return;
+    this.isPauseMenuOpen = false;
+    this.overlay.destroy();
+    this.overlay = undefined;
+    this.physics.resume();
+    this.paused = false;
+  }
+
+  /** Subtle floating confirmation pill on the HUD. */
+  private showToast(message: string): void {
+    this.toastContainer?.destroy();
+
+    const width = VIEW_W;
+    const toast = this.add.container(width / 2, 84).setScrollFactor(0).setDepth(3500);
+    this.toastContainer = toast;
+
+    const bg = this.add
+      .rectangle(0, 0, 220, 32, C.panel, 0.95)
+      .setStrokeStyle(1, C.cyan)
+      .setScrollFactor(0);
+    const txt = this.add
+      .text(0, 0, `✓  ${message}`, { fontFamily: FONT, fontSize: '13px', color: '#eaf7ff' })
+      .setOrigin(0.5)
+      .setScrollFactor(0);
+    toast.add([bg, txt]);
+
+    toast.setAlpha(0);
+    this.tweens.add({
+      targets: toast,
+      alpha: 1,
+      y: 76,
+      duration: 160,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.time.delayedCall(1200, () => {
+          this.tweens.add({
+            targets: toast,
+            alpha: 0,
+            y: 64,
+            duration: 220,
+            onComplete: () => toast.destroy(),
+          });
+        });
+      },
+    });
+  }
   // =========================================================================
   // upgrade panel
   // =========================================================================

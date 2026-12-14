@@ -35,7 +35,10 @@ The game boots into a settings screen; pick a language there and press **Start**
 | --- | --- |
 | `WASD` / arrow keys | Move |
 | Mouse click on a card, or `1` `2` `3` | Pick an upgrade |
-| `R` | Restart after death |
+| `Esc` or `P` | Open / close the pause menu |
+| HUD button `💾 Save` | Manually snapshot run progress |
+| HUD button `⏸ Pause` | Pause and open the menu |
+| `R` | Restart after death or from the pause menu |
 | `Enter` | Leave the settings screen |
 
 Language can be set to **Auto / English / 中文** in settings; `?lang=zh` still
