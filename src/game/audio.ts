@@ -80,6 +80,95 @@ export function isAudioEnabled(): boolean {
   return enabled;
 }
 
+let bgmRunning = false;
+let bgmTimer: number | null = null;
+let bgmGain: GainNode | null = null;
+
+export function startBgm(): void {
+  if (bgmRunning) return;
+  const c = context();
+  if (!c || !master) return;
+  bgmRunning = true;
+
+  bgmGain = c.createGain();
+  bgmGain.gain.setValueAtTime(0.06, c.currentTime);
+  bgmGain.connect(master);
+
+  // Sea wave swell generator (lowpass filtered noise fading in and out)
+  const swellWave = () => {
+    if (!bgmRunning || !ctx || !bgmGain) return;
+    try {
+      if (!noiseBuffer) {
+        const frames = Math.floor(ctx.sampleRate * 0.4);
+        noiseBuffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < frames; i++) data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(140, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(320, ctx.currentTime + 3.0);
+      filter.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 6.0);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.05, ctx.currentTime + 3.0);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 6.0);
+
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(bgmGain);
+      src.start(ctx.currentTime);
+      src.stop(ctx.currentTime + 6.2);
+    } catch {
+      // Audio node scheduled after context close
+    }
+  };
+
+  // Pentatonic ambient chord notes (D - F - G - A - C)
+  const notes = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33];
+  let step = 0;
+
+  const tickNote = () => {
+    if (!bgmRunning || !ctx || !bgmGain) return;
+    try {
+      const freq = notes[step % notes.length];
+      step++;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, ctx.currentTime);
+      env.gain.exponentialRampToValueAtTime(0.045, ctx.currentTime + 0.15);
+      env.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.8);
+
+      osc.connect(env);
+      env.connect(bgmGain);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 1.9);
+
+      if (step % 4 === 0) swellWave();
+    } catch {
+      // Audio node scheduled after context close
+    }
+  };
+
+  bgmTimer = window.setInterval(tickNote, 1400);
+}
+
+export function stopBgm(): void {
+  bgmRunning = false;
+  if (bgmTimer !== null) {
+    clearInterval(bgmTimer);
+    bgmTimer = null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // primitives
 // ---------------------------------------------------------------------------

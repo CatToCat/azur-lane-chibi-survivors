@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import manifest from '../data/chibis.json';
-import { sfx } from '../game/audio';
+import { sfx, startBgm, stopBgm } from '../game/audio';
 import {
   formatTime,
   getSave,
@@ -84,6 +84,10 @@ export class GameScene extends Phaser.Scene {
   private pendingOptions: UpgradeDef[] = [];
   private isPauseMenuOpen = false;
   private toastContainer?: Phaser.GameObjects.Container;
+  private joyBase?: Phaser.GameObjects.Arc;
+  private joyThumb?: Phaser.GameObjects.Arc;
+  private joyActive = false;
+  private joyVector = new Phaser.Math.Vector2(0, 0);
 
   private fireTimer = 0;
   private spawnTimer = 0;
@@ -183,6 +187,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.cameras.main.fadeIn(300, 5, 8, 15);
+    startBgm();
+
+    this.setupTouchControls();
 
     // Persist immediately so "Continue" is available even if the tab is closed
     // before the first autosave tick.
@@ -596,12 +603,24 @@ export class GameScene extends Phaser.Scene {
   }
 
   private movePlayer(): void {
-    const k = this.keys;
-    const vx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
-    const vy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
+    let vx = 0;
+    let vy = 0;
 
-    const v = new Phaser.Math.Vector2(vx, vy).normalize().scale(this.stats.speed);
-    this.playerBody.setVelocity(v.x, v.y);
+    if (this.joyActive && this.joyVector.lengthSq() > 0.01) {
+      vx = this.joyVector.x;
+      vy = this.joyVector.y;
+    } else {
+      const k = this.keys;
+      const kx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
+      const ky = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
+      if (kx !== 0 || ky !== 0) {
+        const norm = new Phaser.Math.Vector2(kx, ky).normalize();
+        vx = norm.x;
+        vy = norm.y;
+      }
+    }
+
+    this.playerBody.setVelocity(vx * this.stats.speed, vy * this.stats.speed);
 
     if (vx !== 0) this.player.setFlipX(vx < 0);
 
@@ -1314,6 +1333,68 @@ export class GameScene extends Phaser.Scene {
 
 
 
+  /** Virtual floating joystick for mobile / touch devices */
+  private setupTouchControls(): void {
+    this.joyBase = this.add
+      .circle(0, 0, 52, 0x071526, 0.6)
+      .setStrokeStyle(2, C.cyan, 0.8)
+      .setScrollFactor(0)
+      .setDepth(2400)
+      .setVisible(false);
+
+    this.joyThumb = this.add
+      .circle(0, 0, 22, C.cyan, 0.75)
+      .setScrollFactor(0)
+      .setDepth(2401)
+      .setVisible(false);
+
+    let joyStartX = 0;
+    let joyStartY = 0;
+
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, (p: Phaser.Input.Pointer) => {
+      if (this.paused || this.dead) return;
+      // Left 60% of screen below top bar is joystick area
+      if (p.x < VIEW_W * 0.62 && p.y > 90 && p.y < VIEW_H - 30) {
+        this.joyActive = true;
+        joyStartX = p.x;
+        joyStartY = p.y;
+        this.joyBase?.setPosition(p.x, p.y).setVisible(true);
+        this.joyThumb?.setPosition(p.x, p.y).setVisible(true);
+        this.joyVector.set(0, 0);
+      }
+    });
+
+    this.input.on(Phaser.Input.Events.POINTER_MOVE, (p: Phaser.Input.Pointer) => {
+      if (!this.joyActive || this.paused || this.dead) return;
+      const dx = p.x - joyStartX;
+      const dy = p.y - joyStartY;
+      const dist = Math.hypot(dx, dy);
+      const maxDist = 48;
+
+      if (dist > 0) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const clampedDist = Math.min(dist, maxDist);
+        this.joyThumb?.setPosition(joyStartX + nx * clampedDist, joyStartY + ny * clampedDist);
+        this.joyVector.set(nx, ny);
+      }
+    });
+
+    const endJoy = () => {
+      if (!this.joyActive) return;
+      this.joyActive = false;
+      this.joyBase?.setVisible(false);
+      this.joyThumb?.setVisible(false);
+      this.joyVector.set(0, 0);
+    };
+
+    this.input.on(Phaser.Input.Events.POINTER_UP, endJoy);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      stopBgm();
+      endJoy();
+    });
+  }
+
   // =========================================================================
   // pause menu & toast
   // =========================================================================
@@ -1857,6 +1938,7 @@ export class GameScene extends Phaser.Scene {
   private gameOver(): void {
     if (this.dead) return;
     this.dead = true;
+    stopBgm();
     this.physics.pause();
     this.cameras.main.flash(260, 120, 10, 20);
 
