@@ -29,11 +29,20 @@ const THROTTLE: Partial<Record<Sfx, number>> = {
   hit: 0.035,
   kill: 0.04,
   pickup: 0.045,
+  explosion: 0.07,
+  shoot_torpedo: 0.06,
+  shoot_shell: 0.07,
+  shoot_plane: 0.07,
+  hurt: 0.12,
+  levelup: 0.2,
+  boss: 0.4,
 };
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let enabled = true;
+let volume = 1;
+let musicOn = true;
 let noiseBuffer: AudioBuffer | null = null;
 const lastAt: Partial<Record<Sfx, number>> = {};
 
@@ -51,7 +60,7 @@ function context(): AudioContext | null {
   }
 
   master = ctx.createGain();
-  master.gain.value = enabled ? MASTER_VOLUME : 0;
+  master.gain.value = enabled ? MASTER_VOLUME * volume : 0;
   master.connect(ctx.destination);
   return ctx;
 }
@@ -72,8 +81,18 @@ export function setAudioEnabled(on: boolean): void {
   enabled = on;
   if (ctx && master) {
     master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.setValueAtTime(on ? MASTER_VOLUME : 0, ctx.currentTime);
+    master.gain.setValueAtTime(on ? MASTER_VOLUME * volume : 0, ctx.currentTime);
   }
+}
+
+export function setVolume(v: number): void {
+  volume = Math.max(0, Math.min(1, v));
+  setAudioEnabled(enabled);
+}
+
+export function setMusicEnabled(on: boolean): void {
+  musicOn = on;
+  if (!on) stopBgm();
 }
 
 export function isAudioEnabled(): boolean {
@@ -85,7 +104,7 @@ let bgmTimer: number | null = null;
 let bgmGain: GainNode | null = null;
 
 export function startBgm(): void {
-  if (bgmRunning) return;
+  if (bgmRunning || !musicOn) return;
   const c = context();
   if (!c || !master) return;
   bgmRunning = true;

@@ -1,273 +1,213 @@
 import Phaser from 'phaser';
-import { setAudioEnabled, sfx, unlockAudio } from '../game/audio';
-import { formatTime, getSave, patch, resetSave } from '../game/save';
-import { initLocale, t, type Locale } from '../game/strings';
-import { C, FONT, VIEW_H, VIEW_W } from '../game/types';
+import { setAudioEnabled, setMusicEnabled, setVolume, sfx, unlockAudio } from '../game/audio';
+import {
+  clampParam,
+  formatParam,
+  PARAM_SPECS,
+  PRESET_ORDER,
+  PRESETS,
+  rewardMultiplier,
+  type DifficultyPreset,
+  type ParamSpec,
+} from '../game/difficulty';
+import { activeDifficulty, formatTime, getSave, patch, resetSave } from '../game/save';
+import { initLocale, t, type StringKey } from '../game/strings';
+import { C, VIEW_W } from '../game/types';
+import { backdrop, button, fadeTo, panel, title, txt } from './ui';
 
-const PANEL = { x: 170, y: 106, w: 620, h: 340 };
-const ROW = { label: 200, controlRight: 760, y0: 148, step: 70 };
-const START_Y = 486;
+type Tab = 'general' | 'difficulty' | 'audio';
+
+const PANEL = { x: 60, y: 96, w: VIEW_W - 120, h: 380 };
 
 export class SettingsScene extends Phaser.Scene {
+  private tab: Tab = 'general';
+  private back = 'Menu';
   private resetArmed = false;
-  private resetTimer?: Phaser.Time.TimerEvent;
-  private resetLabel!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Settings');
   }
 
-  create(): void {
+  create(data: { tab?: Tab; back?: string }): void {
+    this.tab = data?.tab ?? this.tab;
+    this.back = data?.back ?? this.back;
     this.resetArmed = false;
-    this.drawBackdrop();
-    this.drawPanel();
-    this.drawLanguageRow();
-    this.drawSoundRow();
-    this.drawShakeRow();
-    this.drawProgressRow();
-    this.drawStartButton();
+    backdrop(this);
+    title(this, 36, t('settingsTitle'), 28);
+
+    const tabs: [Tab, StringKey][] = [
+      ['general', 'tabGeneral'],
+      ['difficulty', 'tabDifficulty'],
+      ['audio', 'tabAudio'],
+    ];
+    tabs.forEach(([id, key], i) => {
+      button(this, VIEW_W / 2 + (i - 1) * 150, 74, t(key), () => this.go(id), { w: 140, h: 30, size: 13, active: id === this.tab });
+    });
+    panel(this, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 0.8);
+
+    if (this.tab === 'general') this.drawGeneral();
+    else if (this.tab === 'difficulty') this.drawDifficulty();
+    else this.drawAudio();
+
+    button(this, VIEW_W / 2, 506, t('menuBack'), () => fadeTo(this, this.back), { w: 220, h: 40, size: 16, active: true });
+    this.input.keyboard?.once('keydown-ESC', () => fadeTo(this, this.back));
   }
 
-  // -------------------------------------------------------------------------
-
-  private drawPanel(): void {
-    this.add
-      .text(VIEW_W / 2, 62, t('settingsTitle'), {
-        fontFamily: FONT,
-        fontSize: '30px',
-        fontStyle: 'bold',
-        color: '#eaf7ff',
-      })
-      .setOrigin(0.5)
-      .setShadow(0, 0, '#4fd1ff', 14, false, true);
-
-    this.add
-      .rectangle(PANEL.x, PANEL.y, PANEL.w, PANEL.h, C.panel, 0.8)
-      .setOrigin(0, 0)
-      .setStrokeStyle(1, C.line, 0.9);
+  private go(tab: Tab): void {
+    this.scene.restart({ tab, back: this.back });
   }
 
-  private rowLabel(index: number, text: string): Phaser.GameObjects.Text {
-    return this.add
-      .text(ROW.label, ROW.y0 + index * ROW.step, text, {
-        fontFamily: FONT,
-        fontSize: '16px',
-        color: C.text,
-      })
-      .setOrigin(0, 0.5);
+  // ---------------------------------------------------------------------------
+
+  private row(i: number, label: string): number {
+    const y = PANEL.y + 36 + i * 58;
+    txt(this, PANEL.x + 40, y, label, 15, C.text, [0, 0.5]);
+    return y;
   }
 
-  private segment(
-    index: number,
-    options: { id: string; label: string }[],
-    activeId: string,
-    onPick: (id: string) => void
-  ): void {
-    const w = 84;
-    const gap = 6;
-    const total = options.length * w + (options.length - 1) * gap;
-    const left = ROW.controlRight - total;
-    const y = ROW.y0 + index * ROW.step;
-
-    options.forEach((opt, i) => {
-      const active = opt.id === activeId;
-      const x = left + i * (w + gap) + w / 2;
-
-      const box = this.add
-        .rectangle(x, y, w, 38, active ? C.panelHi : 0x0a1626, active ? 1 : 0.9)
-        .setStrokeStyle(active ? 2 : 1, active ? C.cyan : C.line)
-        .setInteractive({ useHandCursor: true });
-
-      this.add
-        .text(x, y, opt.label, {
-          fontFamily: FONT,
-          fontSize: '14px',
-          color: active ? '#eaf7ff' : C.dim,
-        })
-        .setOrigin(0.5);
-
-      box.on('pointerover', () => {
-        if (!active) box.setStrokeStyle(1, C.cyan, 0.6);
-      });
-      box.on('pointerout', () => {
-        if (!active) box.setStrokeStyle(1, C.line);
-      });
-      box.on('pointerdown', () => onPick(opt.id));
+  private segment(y: number, opts: { id: string; label: string }[], active: string, onPick: (id: string) => void): void {
+    const w = 96;
+    const right = PANEL.x + PANEL.w - 40;
+    opts.forEach((o, i) => {
+      const x = right - (opts.length - i) * (w + 6) + w / 2;
+      button(this, x, y, o.label, () => onPick(o.id), { w, h: 34, size: 13, active: o.id === active });
     });
   }
 
-  private drawLanguageRow(): void {
-    this.rowLabel(0, t('language'));
-
-    this.segment(
-      0,
-      [
-        { id: 'auto', label: t('localeAuto') },
-        { id: 'en', label: 'English' },
-        { id: 'zh', label: '中文' },
-      ],
-      getSave().settings.locale as Locale | 'auto',
-      (id) => {
-        patch((data) => {
-          data.settings.locale = id as 'auto' | 'en' | 'zh';
-        });
-        initLocale(id as 'auto' | 'en' | 'zh');
-        this.scene.restart();
-      }
-    );
+  private onOff(i: number, label: string, value: boolean, set: (v: boolean) => void): void {
+    const y = this.row(i, label);
+    this.segment(y, [
+      { id: 'on', label: t('on') },
+      { id: 'off', label: t('off') },
+    ], value ? 'on' : 'off', (id) => {
+      set(id === 'on');
+      this.go(this.tab);
+    });
   }
 
-  private drawSoundRow(): void {
-    this.rowLabel(1, t('sound'));
-    const on = getSave().settings.sound;
+  private drawGeneral(): void {
+    const s = getSave().settings;
+    const y0 = this.row(0, t('language'));
+    this.segment(y0, [
+      { id: 'auto', label: t('localeAuto') },
+      { id: 'en', label: 'English' },
+      { id: 'zh', label: '中文' },
+    ], s.locale, (id) => {
+      patch((d) => (d.settings.locale = id as 'auto' | 'en' | 'zh'));
+      initLocale(id as 'auto' | 'en' | 'zh');
+      this.go('general');
+    });
+    this.onOff(1, t('shake'), s.shake, (v) => patch((d) => (d.settings.shake = v)));
+    this.onOff(2, t('damageNumbers'), s.damageNumbers, (v) => patch((d) => (d.settings.damageNumbers = v)));
+    this.onOff(3, t('reducedFlash'), s.reducedFlash, (v) => patch((d) => (d.settings.reducedFlash = v)));
 
-    this.segment(
-      1,
-      [
-        { id: 'on', label: t('on') },
-        { id: 'off', label: t('off') },
-      ],
-      on ? 'on' : 'off',
-      (id) => {
-        const enabled = id === 'on';
-        if (enabled) unlockAudio();
-        patch((data) => {
-          data.settings.sound = enabled;
-        });
-        setAudioEnabled(enabled);
-        if (enabled) sfx('ui');
-        this.scene.restart();
-      }
-    );
-  }
-
-  private drawShakeRow(): void {
-    this.rowLabel(2, t('shake'));
-    const on = getSave().settings.shake;
-
-    this.segment(
-      2,
-      [
-        { id: 'on', label: t('on') },
-        { id: 'off', label: t('off') },
-      ],
-      on ? 'on' : 'off',
-      (id) => {
-        patch((data) => {
-          data.settings.shake = id === 'on';
-        });
-        sfx('ui');
-        this.scene.restart();
-      }
-    );
-  }
-
-  private drawProgressRow(): void {
     const save = getSave();
-    this.rowLabel(3, t('progress'));
-
-    this.add
-      .text(
-        ROW.label,
-        ROW.y0 + 3 * ROW.step + 22,
-        t('progressValue', {
-          runs: save.totals.runs,
-          best: formatTime(save.totals.bestTime),
-          kills: save.totals.bestKills,
-        }),
-        { fontFamily: FONT, fontSize: '13px', color: C.dim }
-      )
-      .setOrigin(0, 0.5);
-
-    const w = 150;
-    const x = ROW.controlRight - w / 2;
-    const y = ROW.y0 + 3 * ROW.step;
-
-    const box = this.add
-      .rectangle(x, y, w, 38, 0x0a1626, 0.9)
-      .setStrokeStyle(1, C.line)
-      .setInteractive({ useHandCursor: true });
-
-    this.resetLabel = this.add
-      .text(x, y, t('resetSave'), { fontFamily: FONT, fontSize: '14px', color: C.dim })
-      .setOrigin(0.5);
-
-    box.on('pointerover', () => box.setStrokeStyle(1, C.danger, 0.8));
-    box.on('pointerout', () => {
-      if (!this.resetArmed) box.setStrokeStyle(1, C.line);
-    });
-    box.on('pointerdown', () => this.handleReset());
+    const y4 = this.row(4, t('progress'));
+    txt(this, PANEL.x + 40, y4 + 20, t('progressValue', { runs: save.totals.runs, best: formatTime(save.totals.bestTime), kills: save.totals.bestKills }), 12, C.dim, [0, 0.5]);
+    const reset = button(this, PANEL.x + PANEL.w - 120, y4, t('resetSave'), () => {
+      if (!this.resetArmed) {
+        this.resetArmed = true;
+        reset.setLabel(t('resetConfirm'));
+        reset.label.setColor('#ff8b96');
+        this.time.delayedCall(3000, () => {
+          this.resetArmed = false;
+          reset.setLabel(t('resetSave'));
+          reset.label.setColor('#eaf7ff');
+        });
+        return;
+      }
+      resetSave();
+      this.go('general');
+    }, { w: 170, h: 34, size: 13, accent: C.danger });
   }
 
-  private handleReset(): void {
-    if (!this.resetArmed) {
-      this.resetArmed = true;
-      this.resetLabel.setText(t('resetConfirm')).setColor('#ff8b96');
-      this.resetTimer?.remove();
-      this.resetTimer = this.time.delayedCall(3200, () => {
-        this.resetArmed = false;
-        this.resetLabel.setText(t('resetSave')).setColor(C.dim);
+  private drawAudio(): void {
+    const s = getSave().settings;
+    this.onOff(0, t('sound'), s.sound, (v) => {
+      if (v) unlockAudio();
+      patch((d) => (d.settings.sound = v));
+      setAudioEnabled(v);
+      if (v) sfx('ui');
+    });
+    this.onOff(1, t('music'), s.music, (v) => {
+      patch((d) => (d.settings.music = v));
+      setMusicEnabled(v);
+    });
+    const y = this.row(2, t('volume'));
+    const levels = [0.2, 0.4, 0.6, 0.8, 1];
+    this.segment(y, levels.map((v) => ({ id: String(v), label: `${Math.round(v * 100)}%` })), String(s.volume), (id) => {
+      patch((d) => (d.settings.volume = Number(id)));
+      setVolume(Number(id));
+      sfx('pickup');
+    });
+    this.onOff(3, t('showFps'), s.showFps, (v) => patch((d) => (d.settings.showFps = v)));
+  }
+
+  // ---------------------------------------------------------------------------
+  // difficulty
+  // ---------------------------------------------------------------------------
+
+  private drawDifficulty(): void {
+    const s = getSave().settings;
+    const preset = s.preset;
+    const params = activeDifficulty();
+
+    PRESET_ORDER.forEach((id, i) => {
+      button(this, PANEL.x + 90 + i * 150, PANEL.y + 24, t(`diff.${id}` as StringKey), () => this.setPreset(id), {
+        w: 140,
+        h: 30,
+        size: 13,
+        active: id === preset,
+        accent: id === 'nightmare' ? C.danger : C.cyan,
       });
-      return;
+    });
+    txt(this, PANEL.x + 20, PANEL.y + 50, `${t(`diffDesc.${preset}` as StringKey)}   ·   ${t('rewardLabel', { mult: rewardMultiplier(params) })}`, 12, C.gold, [0, 0]);
+    if (preset !== 'custom') txt(this, PANEL.x + PANEL.w - 20, PANEL.y + 50, t('customFromPreset'), 11, C.dim, [1, 0]);
+
+    const perCol = Math.ceil(PARAM_SPECS.length / 2);
+    const colW = (PANEL.w - 40) / 2;
+    PARAM_SPECS.forEach((spec, i) => {
+      const col = Math.floor(i / perCol);
+      const r = i % perCol;
+      const x = PANEL.x + 20 + col * colW;
+      const y = PANEL.y + 86 + r * 32;
+      this.paramRow(spec, x, y, colW - 20, params[spec.key] as number | boolean);
+    });
+
+    if (preset === 'custom') {
+      button(this, PANEL.x + PANEL.w - 100, PANEL.y + PANEL.h - 22, t('resetDefaults'), () => {
+        patch((d) => (d.settings.custom = { ...PRESETS.normal }));
+        this.go('difficulty');
+      }, { w: 160, h: 26, size: 11 });
     }
-
-    this.resetTimer?.remove();
-    resetSave();
-    this.scene.restart();
   }
 
-  private drawStartButton(): void {
-    const btn = this.add
-      .rectangle(VIEW_W / 2, START_Y, 260, 52, C.panelHi)
-      .setStrokeStyle(2, C.cyan)
-      .setInteractive({ useHandCursor: true });
-    const label = this.add
-      .text(VIEW_W / 2, START_Y, t('start'), {
-        fontFamily: FONT,
-        fontSize: '20px',
-        color: '#eaf7ff',
-      })
-      .setOrigin(0.5);
-
-    btn.on('pointerover', () => {
-      btn.setFillStyle(0x1d4666);
-      label.setColor('#ffffff');
-    });
-    btn.on('pointerout', () => {
-      btn.setFillStyle(C.panelHi);
-      label.setColor('#eaf7ff');
-    });
-    btn.on('pointerdown', () => {
-      sfx('ui');
-      this.leave();
-    });
-
-    // keyboard: Enter / Space also starts
-    this.input.keyboard?.once('keydown-ENTER', () => this.leave());
-    this.input.keyboard?.once('keydown-SPACE', () => this.leave());
+  private paramRow(spec: ParamSpec, x: number, y: number, w: number, value: number | boolean): void {
+    const normal = PRESETS.normal[spec.key];
+    const changed = value !== normal;
+    txt(this, x, y, t(`param.${spec.key}` as StringKey), 12, changed ? C.cyanSoft : C.text, [0, 0.5]);
+    const shown = formatParam(spec, value, t('on'), t('off'), t('endless'));
+    const right = x + w;
+    txt(this, right - 52, y, shown, 13, '#eaf7ff', [0.5, 0.5]).setFontStyle('bold');
+    const step = (dir: number) => {
+      const cur = activeDifficulty();
+      const v = cur[spec.key];
+      const next = spec.format === 'bool' ? !v : clampParam(spec, (v as number) + dir * spec.step);
+      patch((d) => {
+        d.settings.custom = { ...cur, [spec.key]: next };
+        d.settings.preset = 'custom';
+      });
+      this.go('difficulty');
+    };
+    button(this, right - 104, y, '−', () => step(-1), { w: 26, h: 24, size: 14 });
+    button(this, right, y, '+', () => step(1), { w: 26, h: 24, size: 14 });
   }
 
-  private leave(): void {
-    this.cameras.main.fadeOut(180, 5, 8, 15);
-    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-      this.scene.start('Start');
+  private setPreset(id: DifficultyPreset): void {
+    patch((d) => {
+      if (id === 'custom' && d.settings.preset !== 'custom') d.settings.custom = activeDifficulty();
+      d.settings.preset = id;
     });
-  }
-
-  private drawBackdrop(): void {
-    const g = this.add.graphics();
-    g.fillGradientStyle(0x071021, 0x071021, 0x03060c, 0x03060c, 1);
-    g.fillRect(0, 0, VIEW_W, VIEW_H);
-
-    g.lineStyle(1, C.line, 0.35);
-    for (let x = 0; x <= VIEW_W; x += 48) g.lineBetween(x, 0, x, VIEW_H);
-    for (let y = 0; y <= VIEW_H; y += 48) g.lineBetween(0, y, VIEW_W, y);
-
-    g.lineStyle(1, C.cyan, 0.12);
-    g.strokeCircle(VIEW_W / 2, VIEW_H / 2, 260);
-
-    const glow = this.add.graphics();
-    glow.fillStyle(C.cyan, 0.05);
-    glow.fillCircle(VIEW_W / 2, 280, 280);
+    this.go('difficulty');
   }
 }

@@ -210,6 +210,6 @@ Do not commit extracted `.skel`/`.atlas` files.
 | v0.1.1 | Settings screen, bilingual UI, save/continue | shipped |
 | v0.1.2 | Sound effects, crisp rendering, clickable upgrade cards | shipped |
 | v0.2.0 | Ship classes (DD/CL/BB/CV), weapon evolutions, wave director, elites, boss patterns, virtual joystick, ambient BGM | shipped |
-| v0.3.0 | Additional map themes, unlock track, audio polish | planned |
+| v0.3.0 | Online 4-player P2P co-op, Phaser-free authoritative sim, 9 weapons / 9 passives / evolutions, difficulty presets + 17 custom knobs, final boss win condition, minimap, gamepad | shipped |
 | v0.5.0 | Spine animation (baked sprite sheets) | research |
 | v1.0.0 | Public Cloudflare Pages release with leaderboards | planned |

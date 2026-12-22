@@ -204,7 +204,7 @@ export class TechScene extends Phaser.Scene {
     sfx('ui');
     this.cameras.main.fadeOut(180, 5, 8, 15);
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-      this.scene.start('Start');
+      this.scene.start('Menu');
     });
   }
 

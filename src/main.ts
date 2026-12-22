@@ -1,15 +1,20 @@
 import Phaser from 'phaser';
-import { initAudio, unlockAudio } from './game/audio';
+import { initAudio, setMusicEnabled, setVolume, unlockAudio } from './game/audio';
 import { getSave } from './game/save';
 import { initLocale } from './game/strings';
 import { VIEW_H, VIEW_W } from './game/types';
+import { BootScene } from './scenes/BootScene';
 import { GameScene } from './scenes/GameScene';
+import { LobbyScene } from './scenes/LobbyScene';
+import { MenuScene } from './scenes/MenuScene';
 import { SettingsScene } from './scenes/SettingsScene';
 import { StartScene } from './scenes/StartScene';
 import { TechScene } from './scenes/TechScene';
 
 initLocale(getSave().settings.locale);
 initAudio(getSave().settings.sound);
+setVolume(getSave().settings.volume);
+setMusicEnabled(getSave().settings.music);
 
 // Every Text object renders its glyphs into an internal canvas. At the default
 // resolution of 1 the letters turn blurry once the camera zooms, so bump it to
@@ -49,7 +54,8 @@ const config: Phaser.Types.Core.GameConfig = {
     antialiasGL: true,
     roundPixels: false,
   },
-  scene: [SettingsScene, StartScene, TechScene, GameScene],
+  input: { gamepad: true },
+  scene: [BootScene, MenuScene, SettingsScene, StartScene, LobbyScene, TechScene, GameScene],
 };
 
 const game = new Phaser.Game(config);

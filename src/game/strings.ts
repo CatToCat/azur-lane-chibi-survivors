@@ -6,7 +6,9 @@
  * copy.
  */
 
-const EN = {
+import { EN_EXTRA, ZH_EXTRA } from './strings_extra';
+
+const EN_BASE = {
   title: 'CHIBI SURVIVORS',
   subtitle: 'AZUR LANE · CHIBI SURVIVORS',
   rosterLabel: 'Choose your ship',
@@ -158,9 +160,11 @@ const EN = {
   'upg.overdrive.desc': 'Move speed +6% (no cap)',
 } as const;
 
+const EN = { ...EN_BASE, ...EN_EXTRA };
+
 export type StringKey = keyof typeof EN;
 
-const ZH: Record<StringKey, string> = {
+const ZH_BASE: Record<keyof typeof EN_BASE, string> = {
   title: '舰 娘 幸 存 者',
   subtitle: 'AZUR LANE · CHIBI SURVIVORS',
   rosterLabel: '选择你的舰娘',
@@ -311,10 +315,12 @@ const ZH: Record<StringKey, string> = {
   'upg.overdrive.desc': '移动速度 +6%（无上限）',
 };
 
+const ZH: Record<StringKey, string> = { ...ZH_BASE, ...ZH_EXTRA };
+
 export type Locale = 'en' | 'zh';
 export type LocalePref = 'auto' | 'en' | 'zh';
 
-const DICT: Record<Locale, Record<StringKey, string>> = { en: EN, zh: ZH };
+const DICT: Record<Locale, Record<StringKey, string>> = { en: EN as Record<StringKey, string>, zh: ZH };
 
 export function resolveLocale(pref: LocalePref): Locale {
   if (pref === 'en' || pref === 'zh') return pref;
@@ -331,6 +337,11 @@ export function initLocale(pref: LocalePref): void {
 
 export function getLocale(): Locale {
   return current;
+}
+
+/** Lookup for dynamically composed keys; falls back to the key itself. */
+export function tk(key: string, vars?: Record<string, string | number>): string {
+  return key in EN ? t(key as StringKey, vars) : key;
 }
 
 export function t(key: StringKey, vars?: Record<string, string | number>): string {

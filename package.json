@@ -1,17 +1,19 @@
 {
   "name": "azur-lane-chibi-survivors",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Survivor-like roguelite starring Azur Lane chibi sprites (Phaser 4 + TypeScript).",
+  "description": "Survivor-like roguelite with online 4-player co-op, starring Azur Lane chibi sprites (Phaser 4 + TypeScript).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "fetch:chibi": "py tools/fetch_chibis.py"
+    "fetch:chibi": "py tools/fetch_chibis.py",
+    "test": "esbuild tools/sim-smoke.ts --bundle --platform=node --outfile=node_modules/.cache/sim-smoke.cjs --log-level=warning && node node_modules/.cache/sim-smoke.cjs 1easy && esbuild tools/net-smoke.ts --bundle --platform=node --alias:peerjs=./tools/fake-peer.ts --outfile=node_modules/.cache/net-smoke.cjs --log-level=warning && node node_modules/.cache/net-smoke.cjs"
   },
   "dependencies": {
+    "peerjs": "^1.5.5",
     "phaser": "^4.3.0"
   },
   "devDependencies": {

@@ -29,5 +29,21 @@
   <body>
     <div id="game"></div>
     <script type="module" src="/src/main.ts"></script>
+    <script>
+      // If the page is opened from a plain static server (e.g. an IDE preview),
+      // the TypeScript entry can't load. Explain instead of showing a black screen.
+      setTimeout(function () {
+        if (window.__game) return;
+        var d = document.createElement('div');
+        d.style.cssText =
+          'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe8ff;' +
+          'font:15px/1.8 "Segoe UI","Microsoft YaHei",sans-serif;text-align:center;padding:24px';
+        d.innerHTML =
+          '<div><div style="font-size:22px;color:#ffd479;margin-bottom:8px">Game failed to start · 游戏未能启动</div>' +
+          'Run <code>npm install</code> then <code>npm run dev</code> and open <code>http://localhost:5173</code><br>' +
+          '请在项目目录执行 <code>npm run dev</code>，用 http://localhost:5173 打开（IDE 自带的预览服务器无法编译 TypeScript）</div>';
+        document.body.appendChild(d);
+      }, 4000);
+    </script>
   </body>
 </html>

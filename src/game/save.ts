@@ -4,7 +4,7 @@
  * private-mode browsers still work.
  */
 
-import type { Stats } from './types';
+import { PRESETS, sanitize, type DifficultyParams, type DifficultyPreset } from './difficulty';
 
 const KEY = 'azl-chibi-survivors/v1';
 const HISTORY_LIMIT = 12;
@@ -15,6 +15,14 @@ export interface Settings {
   locale: LocalePref;
   shake: boolean;
   sound: boolean;
+  music: boolean;
+  volume: number; // 0..1
+  damageNumbers: boolean;
+  reducedFlash: boolean;
+  showFps: boolean;
+  playerName: string;
+  preset: DifficultyPreset;
+  custom: DifficultyParams;
 }
 
 export interface ShipRecord {
@@ -31,17 +39,13 @@ export interface RunRecord {
   level: number;
 }
 
+/** Single-player resume: serialised Sim (see src/sim/sim.ts). */
 export interface Snapshot {
   starterId: string;
   savedAt: number;
   elapsed: number;
-  kills: number;
   level: number;
-  xp: number;
-  xpNeed: number;
-  hp: number;
-  stats: Stats;
-  taken: Record<string, number>;
+  sim: string;
 }
 
 export interface SaveData {
@@ -64,7 +68,19 @@ export interface SaveData {
 function defaults(): SaveData {
   return {
     version: 1,
-    settings: { locale: 'auto', shake: true, sound: true },
+    settings: {
+      locale: 'auto',
+      shake: true,
+      sound: true,
+      music: true,
+      volume: 0.8,
+      damageNumbers: true,
+      reducedFlash: false,
+      showFps: false,
+      playerName: '',
+      preset: 'normal',
+      custom: { ...PRESETS.normal },
+    },
     totals: { runs: 0, bestTime: 0, bestKills: 0, totalKills: 0, totalTime: 0 },
     ships: {},
     history: [],
@@ -99,11 +115,15 @@ function read(): SaveData {
       ...base,
       ...parsed,
       version: 1,
-      settings: { ...base.settings, ...(parsed.settings ?? {}) },
+      settings: {
+        ...base.settings,
+        ...(parsed.settings ?? {}),
+        custom: sanitize(parsed.settings?.custom),
+      },
       totals: { ...base.totals, ...(parsed.totals ?? {}) },
       ships: { ...(parsed.ships ?? {}) },
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, HISTORY_LIMIT) : [],
-      run: parsed.run ?? null,
+      run: parsed.run && typeof (parsed.run as Snapshot).sim === 'string' ? parsed.run : null,
       techPoints: typeof parsed.techPoints === 'number' ? parsed.techPoints : 0,
       tech: typeof parsed.tech === 'object' && parsed.tech ? (parsed.tech as Record<string, number>) : {},
     };
@@ -146,11 +166,16 @@ export function shipRecord(shipId: string): ShipRecord {
 }
 
 export interface RunResult {
+  earned?: number;
   shipId: string;
   time: number;
   kills: number;
   level: number;
   isBestTime: boolean;
+  /** difficulty reward multiplier applied to tech points */
+  reward?: number;
+  victory?: boolean;
+  coop?: boolean;
 }
 
 /** Records a finished run, clears the resume snapshot, returns whether it set a record. */
@@ -172,7 +197,9 @@ export function recordRun(result: RunResult): RunResult {
     data.ships[result.shipId] = ship;
 
     // Tech points reward: 1 pt per kill + 1 pt per 2 seconds survived
-    const earned = Math.round(result.kills + Math.floor(result.time / 2));
+    const base = result.kills + Math.floor(result.time / 2) + (result.victory ? 300 : 0);
+    const earned = Math.round(base * (result.reward ?? 1));
+    result.earned = earned;
     data.techPoints = (data.techPoints ?? 0) + earned;
 
     data.history.unshift({
@@ -184,7 +211,7 @@ export function recordRun(result: RunResult): RunResult {
     });
     data.history = data.history.slice(0, HISTORY_LIMIT);
 
-    data.run = null;
+    if (!result.coop) data.run = null;
   });
 
   return { ...result, isBestTime };
@@ -206,4 +233,15 @@ export function formatTime(seconds: number): string {
   const mm = Math.floor(seconds / 60).toString().padStart(2, '0');
   const ss = Math.floor(seconds % 60).toString().padStart(2, '0');
   return `${mm}:${ss}`;
+}
+
+/** The difficulty parameters currently selected in settings. */
+export function activeDifficulty(): DifficultyParams {
+  const s = getSave().settings;
+  return s.preset === 'custom' ? sanitize(s.custom) : { ...PRESETS[s.preset] };
+}
+
+export function playerName(): string {
+  const n = getSave().settings.playerName.trim();
+  return n || 'Commander';
 }

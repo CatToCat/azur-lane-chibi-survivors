@@ -7,7 +7,7 @@ elites, boss patterns, and instant save & continue.
 
 Built with **Phaser 4 + TypeScript + Vite**, shipped as a static site.
 
-![status](https://img.shields.io/badge/status-v0.2.0%20playable-4fd1ff)
+![status](https://img.shields.io/badge/status-v0.3.0%20co--op-4fd1ff)
 ![engine](https://img.shields.io/badge/engine-Phaser%204.3-8fe3ff)
 ![lang](https://img.shields.io/badge/lang-TypeScript-3178c6)
 
@@ -24,111 +24,83 @@ npm run dev           # http://localhost:5173
 ```
 
 `npm run build` runs `tsc --noEmit` and produces `dist/`.
+`npm test` runs headless balance and networking smoke tests.
 
 Requirements: Node 18+ and Python 3.9+ with Pillow (`pip install pillow`) for
 the asset script.
+
+## Game modes
+
+| Mode | How |
+| --- | --- |
+| **Solo sortie** | Main menu → Solo → pick ship, stage, difficulty |
+| **Online co-op (2–4 players)** | Host: *Host Co-op Room* → share the 5-letter code or the invite link (`?room=CODE`). Friends: *Join Room* → enter code. Everyone picks a ship, readies up, host starts. |
+
+Co-op is peer-to-peer WebRTC (PeerJS). There is no game server: the public
+PeerJS broker only performs the handshake, then the host's browser runs the
+authoritative simulation and streams compact binary snapshots (~20 Hz) to the
+others. Clients send inputs, predict their own movement and interpolate
+everything else. Works on GitHub Pages as-is. For players behind strict NATs,
+build with a TURN server: `VITE_TURN_URL`, `VITE_TURN_USER`, `VITE_TURN_PASS`.
+
+Co-op rules (genre standard, cf. Vampire Survivors / HoloCure / Brotato co-op):
+shared XP and team level, every player chooses their own card, the run freezes
+while anyone is choosing (with an auto-pick timer), downed ships are revived by
+standing next to them, enemy HP scales per extra player, and every flagship
+drops one evolution chest per player.
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| `WASD` / arrow keys | Move ship |
-| Touch drag (left screen) | Dynamic floating virtual joystick |
-| Mouse click on card, or `1` `2` `3` | Pick an upgrade card |
-| `Esc` or `P` | Open / close the pause menu |
-| HUD button `💾 Save` | Snapshot run progress manually |
-| HUD button `⏸ Pause` | Open the pause menu |
-| `R` | Restart after death or from the pause menu |
-| `Enter` / `Space` | Start game from settings screen |
+| `WASD` / arrows / gamepad stick | Move |
+| Touch drag | Floating virtual joystick |
+| `Space` / `E` / gamepad A / ⚡ button | Ultimate |
+| Click card or `1` `2` `3` | Pick upgrade · `R` reroll |
+| `Esc` / `P` | Pause (online: pauses for everyone) |
+| `Tab` (hold) | Scoreboard |
 
-Language can be configured in settings as **Auto / English / 中文**; append
-`?lang=zh` or `?lang=en` to force a locale for a single session.
+## Build system (roguelite loop)
 
-## Hull classes & weapons
+- **Up to 4 weapons + 4 passive items**, 5 levels each, weighted three-card
+  level-ups (owned items favoured; passives that unlock an owned weapon's
+  evolution get a boost).
+- **9 weapons**: the hull main gun (Torpedo / AP Autocannon / Main Battery /
+  Air Wing) plus AA Barrage (aura), Escort Drones (orbit), Depth Charges
+  (zones), Swarm Missiles (homing), Tesla Coil (chain lightning).
+- **9 passives**: Firepower, Auto-Loader, Armor, Turbine, Magnet, Radar,
+  Lucky Clover, Damage Control, Ammo Racks.
+- **Evolutions**: max-level weapon + its paired passive, then open a chest
+  dropped by an elite or flagship.
+- **Pickups**: XP gems that merge when the floor is crowded, repair kits,
+  magnet, screen-clearing bomb, gold, supply chests.
+- **Enemies**: swarmers, line, tanks, ranged kiting Sirens, telegraphed
+  chargers, elites with modifiers, a flagship every 2 minutes with barrage
+  patterns and enrage, and the **Siren Arbiter** final boss when the run timer
+  ends — defeating it is the win condition.
+- **Events**: swarm rushes, encirclement rings, storm lightning (Solomon),
+  EMP pulses (Mirror Sea), icebergs (Arctic).
 
-Every ship has a dedicated hull classification that dictates its playstyle:
+## Difficulty
 
-| Hull | Archetype | Combat Signature | Representative Starters |
-| --- | --- | --- | --- |
-| **DD** (Destroyer) | Torpedo Spread | High speed, short-range 3-torpedo spread with heavy burst damage | Laffey, Javelin, Ayanami, Z23 |
-| **CL / CA** (Cruiser) | AP Autocannon | High-velocity armor-piercing tracer bullets that penetrate ranks | Belfast, Takao, Cleveland, Eugen |
-| **BB** (Battleship) | Heavy Salvo | Colossal explosive artillery salvos with area splash damage | Bismarck, Tirpitz, Nagato, Hood |
-| **CV** (Carrier) | Air Wing | Launches homing fighter/bomber aircraft that circle and dive | Enterprise, Taihou, Akagi, Shinano |
-
-### Weapon evolutions
-
-Upgrading your hull's core capability unlocks ultimate weapon evolutions in
-the level-up pool (highlighted with glowing gold borders):
-
-- **DD ★ Rainbow Oxygen Torpedo**: Unleashes a devastating 5-torpedo fan of
-  super-cavitating rainbow torpedoes with immense penetration.
-- **CL ★ Triple 152mm Laser Array**: Fires a nearly continuous high-frequency
-  laser beam barrage cutting through entire enemy waves.
-- **BB ★ 460mm Cataclysm Battery**: Rains apocalyptic explosive shells creating
-  huge fiery shockwaves that annihilate clustered fleets.
-- **CV ★ Hellcat Strike Wing**: Deploys a full 4-plane heavy bomber strike
-  squadron executing synchronized dive runs.
-
-## Wave Director & Elite Sirens
-
-Runs are orchestrated with scripted peaks, swarms and boss events:
-
-- **Siren Swarms**: Dense clusters of high-speed scouts rushing the fleet.
-- **Elite Sirens** with visual auras and modifiers:
-  - `Swift` (Yellow aura): +60% movement speed with sudden charges.
-  - `Shielded` (Cyan aura): Energy barrier absorbing 50% damage until shattered.
-  - `Splitting` (Purple aura): Divides into 3 fast units upon defeat.
-  - `Explosive` (Red pulsing aura): Detonates on destruction dealing area blast damage.
-- **Flagship Bosses**:
-  - Enters **Phase 2 (Enrage)** at 50% HP with red aura flare and speed burst.
-  - Periodic telegraphed radial Siren bullet barrages that must be dodged.
-  - Defeating a Flagship triggers a satisfying 60ms hit-stop micro-freeze and
-    room-clearing explosion.
-- **Storm Sea Sea Shift**: At 90 seconds, rain particles roll in with distant
-  thunderclaps and ambient lightning flashes.
-
-## Save data & continue
-
-Everything persists in `localStorage` under `azl-chibi-survivors/v1`:
-
-- **Settings** — language, sound effects and screen-shake preference.
-- **Records** — runs, best survival time, best kill count, lifetime totals, and
-  a 12-entry history of recent sorties. Per-ship best records are displayed in
-  the roster selector.
-- **Resumable run** — the active sortie is snapshotted every 5 seconds, upon
-  each level-up, and whenever you pause. Closing the browser or clicking
-  `Save & Exit` lets you seamlessly `Continue` from the roster screen.
-- **Manual Save & Pause** buttons on the top-right HUD with animated toast
-  confirmation pills.
-
-## Presentation & audio
-
-- **Silky-smooth camera follow**: Camera locks rigidly to the ship (`lerp 1, 1`),
-  eliminating floating jitter, rubberbanding, and motion sickness.
-- **TileSprite arena floor**: Ground is rendered using GPU-wrapped hardware
-  textures, avoiding 1px line shimmering.
-- **Procedural WebAudio**: Shot, torpedo, heavy cannon, aircraft drone, blast,
-  hit, kill, pickup, level-up, and defeat SFX are synthesised at runtime via
-  WebAudio. No external audio files or copyright encumbrances.
-- **Ambient Oceanic Synth BGM**: Soft generative pentatonic chord sequences and
-  filtered wave swells roll continuously in the background.
+Settings → *Difficulty*: presets **Easy / Normal / Hard / Nightmare** or
+**Custom**. Every parameter is editable: enemy HP, damage, speed, spawn rate,
+on-screen cap, flagship HP, elite/event intensity, ranged enemies on/off, run
+length (or endless), XP gain, player HP, extra lives, drop rate, Fleet Tech
+bonuses on/off, co-op revive time, co-op enemy scaling and card-pick timer.
+A reward multiplier (×0.25–×4) shows how many Tech Points the ruleset earns.
+In co-op the host's difficulty applies.
 
 ## Project layout
 
 ```
-tools/fetch_chibis.py       asset pipeline: wiki API -> download -> trim -> manifest
-public/chibi/               generated sprites (git-ignored)
-src/data/chibis.json        committed manifest of ship ids, names, dimensions
-src/game/audio.ts           procedural WebAudio sound effects & ambient ocean BGM
-src/game/ships.ts           hull class stats (DD, CL, BB, CV) & weapon profiles
-src/game/waves.ts           scripted wave director, elite modifiers & event timeline
-src/game/strings.ts         all player-facing copy (en + zh)
-src/game/save.ts            localStorage save: settings, records, run snapshot
-src/game/types.ts           palette, shared stats, layout types
-src/scenes/SettingsScene.ts language / sound / shake / progress entry screen
-src/scenes/StartScene.ts    roster grid, hull tags, per-ship records, continue button
-src/scenes/GameScene.ts     combat loop, weapons, waves, elites, boss, HUD, touch stick
-docs/ROADMAP.md             phased plan, completed milestones, technical architecture
+src/sim/            host-authoritative simulation (no Phaser): sim, combat, director, content tables
+src/net/room.ts     PeerJS rooms: lobby, chat, ready-up, reliable + unreliable channels
+src/net/session.ts  solo / host / client session (fixed-step sim, snapshots, interpolation)
+src/net/snapshot.ts render view + binary snapshot codec
+src/game/           difficulty presets, save, strings (en + zh), audio, ships, tech, stages
+src/scenes/         Boot, Menu, Start (solo), Lobby, Settings, Tech, Game + render/HUD helpers
+tools/              fetch_chibis.py, sim-smoke.ts, net-smoke.ts (+ fake PeerJS transport)
 ```
 
 ## License
